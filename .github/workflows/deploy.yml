@@ -1,4 +1,5 @@
-# Builds, tests and publishes dotnettools.net to Azure Static Web Apps. Only runs when started by hand.
+# Builds the site, tests it, and uploads it to Azure Static Web Apps, which serves dotnettools.net. Nothing goes to NuGet.
+# Runs only when started by hand: Actions > Deploy site > Run workflow. It deploys what is on the branch picked there.
 name: Deploy site
 
 on:
@@ -14,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
-          # Its runtime must match UpstreamTag in DotNetTools.Net.ConsolePal.csproj.
+          # Its runtime must match UpstreamTag in RuntimeLibrary.targets.
           dotnet-version: 11.0.100
       - run: dotnet workload install wasm-tools
       - run: ./src/build.ps1

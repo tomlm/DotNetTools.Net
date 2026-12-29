@@ -255,6 +255,29 @@ throws in the browser, is the second: ours compares snapshots of the folder ever
 With it `lazydotide` 0.1.5 gets past its `FileWatcher` and then needs `libc` for raw mode
 (`SharpConsoleUI.Drivers.Input.TerminalRawMode`). `Process` still throws.
 
+### Supplying native functions in C#
+
+Tried and dropped. An app loaded at runtime can call native functions that the host writes in C#:
+
+- The runtime looks native functions up by library name in a table made when the site is built.
+  A `DllImport` in the host puts a function in it, and a `NativeFileReference` named after the
+  library makes the library known. The runtime turns `libc` into `libc.so` before it looks.
+- The table maps the name `isatty` to the C symbol `isatty`. Compiling it with
+  `-Disatty=our_isatty` (`EmccExtraCFlags`) points it at a C# method marked
+  `[UnmanagedCallersOnly(EntryPoint = "our_isatty")]`.
+- Apps' `ref` and string parameters need the `marshal-ilgen` component. The build links it only
+  if it sees a need, and it can't see the apps'. Without it such a call aborts the runtime.
+- The functions are fixed when the site is built.
+
+With 14 `libc` functions on our console the browser tests still passed, and `lazydotide` got past
+`libc`. It then failed on `PosixSignalRegistration`, and it also starts other programs and uses
+native libraries for git and syntax highlighting.
+
+We wrote ncurses for Terminal.Gui 1 the same way, but it never ran. Terminal.Gui first checks
+`Environment.OSVersion`, which says `Other` in a browser. Saying `Unix` made Consolonia pick its
+own curses driver and fail, and `notepad.tui` still failed at the same step, for a reason we
+did not find. Terminal.Gui also needs `bash` to start, and we decided against replacing `Process`.
+
 ### Skia
 
 The host links SkiaSharp 4.159 and HarfBuzzSharp 15 into the multithreaded runtime.
