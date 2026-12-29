@@ -10,7 +10,7 @@ const element = id => document.getElementById(id);
 const status = text => { element('status').textContent = text; };
 
 const tool = /^\/tools?\/([\w.-]+?)(?:\.nupkg)?(?:\/|$)/.exec(location.pathname)?.[1];
-const name = tool ?? new URLSearchParams(location.search).get('app')?.split('/').pop().replace(/\.dll$/, '') ?? 'Fauxole';
+const name = tool ?? new URLSearchParams(location.search).get('app')?.split('/').pop().replace(/\.dll$/, '') ?? 'DotNetTools.NET';
 document.title = element('title').textContent = name;
 if (tool) {
   element('package').querySelector('a').href = `https://www.nuget.org/packages/${tool}`;
@@ -67,20 +67,20 @@ try {
   // caps how many threads an app can have at once, including .NET's own.
   const runtime = await dotnet.withConfig({ pthreadPoolInitialSize: 20 }).create();
   const decoder = new TextDecoder(), encoder = new TextEncoder();
-  runtime.setModuleImports('fauxole', {
+  runtime.setModuleImports('page', {
     write: data => {
       const bytes = Uint8Array.from(data);
       state.output += decoder.decode(bytes, { stream: true });
       term.write(bytes);
     },
   });
-  const { Runner } = await runtime.getAssemblyExports('Host');
+  const { Runner } = await runtime.getAssemblyExports('DotNetTools.Net.Web');
   const { TerminalInput } = (await runtime.getAssemblyExports('System.Console')).System.ConsolePal;
   await TerminalInput.OnResize(term.cols, term.rows);
   term.onResize(({ cols, rows }) => TerminalInput.OnResize(cols, rows));
   term.onData(text => TerminalInput.OnInput(encoder.encode(text)));
   // Without this Environment.GetCommandLineArgs is empty, and System.CommandLine for one then crashes.
-  await runtime.runMain('Host', JSON.parse(await Runner.CommandLine(location.href)));
+  await runtime.runMain('DotNetTools.Net.Web', JSON.parse(await Runner.CommandLine(location.href)));
   term.write('\r\x1b[K');
   status('Running');
   state.result = await Runner.Start(location.href);

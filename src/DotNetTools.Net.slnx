@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/TestApps/">
+    <Project Path="TestApps/AsyncInt/AsyncInt.csproj" />
+    <Project Path="TestApps/AsyncMain/AsyncMain.csproj" />
+    <Project Path="TestApps/ConsoloniaApp/ConsoloniaAppTemplate.csproj" />
+    <Project Path="TestApps/ConsoloniaText/ConsoloniaText.csproj" />
+    <Project Path="TestApps/Hello/Hello.csproj" />
+    <Project Path="TestApps/Keys/Keys.csproj" />
+    <Project Path="TestApps/Limits/Limits.csproj" />
+    <Project Path="TestApps/Stress/Stress.csproj" />
+  </Folder>
+  <Project Path="DotNetTools.Net.ConsolePal/DotNetTools.Net.ConsolePal.csproj" />
+  <Project Path="DotNetTools.Net.LocalWeb/DotNetTools.Net.LocalWeb.csproj" />
+  <Project Path="DotNetTools.Net.Tests/DotNetTools.Net.Tests.csproj" />
+  <Project Path="DotNetTools.Net.Web/DotNetTools.Net.Web.csproj" />
+</Solution>

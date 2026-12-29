@@ -1,4 +1,0 @@
-<Solution>
-  <Project Path="Fauxole.Tests/Fauxole.Tests.csproj" />
-  <Project Path="Fauxole/Fauxole.csproj" />
-</Solution>

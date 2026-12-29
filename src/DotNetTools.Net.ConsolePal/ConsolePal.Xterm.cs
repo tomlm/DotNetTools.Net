@@ -53,23 +53,13 @@ internal static partial class ConsolePal
     static void Interrupt()
     {
         static void Raise() { if (!PosixSignalRegistration.Raise(PosixSignal.SIGINT)) Environment.Exit(130); }
-#if THREADS
         new Thread(Raise) { IsBackground = true }.Start();
-#else
-        Raise();
-#endif
     }
 
     /// <summary>Waits up to timeoutMs (-1: forever) for input. Call with s_input locked.</summary>
     static bool Fill(int timeoutMs)
     {
-#if THREADS
         return Monitor.Wait(s_input, timeoutMs);
-#else
-        if (Js.Wait(timeoutMs) == 0) return false;
-        Receive(Js.Read());
-        return true;
-#endif
     }
 
     public static bool KeyAvailable
@@ -199,13 +189,12 @@ internal static partial class ConsolePal
     public static void SetWindowPosition(int left, int top) => throw new PlatformNotSupportedException();
     public static void SetWindowSize(int width, int height) => throw new PlatformNotSupportedException();
 
-#if THREADS
     static partial class Js
     {
         internal static volatile int s_cols = 80, s_rows = 24;
         internal static int Cols() => s_cols;
         internal static int Rows() => s_rows;
-        [JSImport("write", "fauxole")] internal static partial void Write(byte[] data);
+        [JSImport("write", "page")] internal static partial void Write(byte[] data);
     }
 
     // Called by the page, which may only make asynchronous calls into the threaded runtime.
@@ -221,14 +210,4 @@ internal static partial class ConsolePal
         [JSExport]
         internal static Task OnResize(int cols, int rows) { Js.s_cols = cols; Js.s_rows = rows; return Task.CompletedTask; }
     }
-#else
-    static partial class Js
-    {
-        [JSImport("write", "fauxole")] internal static partial void Write([JSMarshalAs<JSType.MemoryView>] Span<byte> data);
-        [JSImport("wait", "fauxole")] internal static partial int Wait(int timeoutMs);
-        [JSImport("read", "fauxole")] internal static partial byte[] Read();
-        [JSImport("cols", "fauxole")] internal static partial int Cols();
-        [JSImport("rows", "fauxole")] internal static partial int Rows();
-    }
-#endif
 }

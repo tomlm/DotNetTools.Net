@@ -1,7 +1,7 @@
 # Phase 0 findings
 
 2026-12-28. .NET SDK 11.0.100, Mono browser-wasm runtime pack 11.0.1, headless
-Chromium (Playwright 1.64.1), Windows 11. Code: `spikes/phase0`.
+Chromium (Playwright 1.64.1), Windows 11. Code: `src`.
 
 **Verdict: viable.** On the single-threaded runtime, unmodified sync and async
 console apps run, but apps that create threads or block on unfinished tasks do
@@ -52,7 +52,7 @@ The first spike console (`FakeConsole`) implements only the members the test app
 ### Console built from upstream source
 
 `SourceConsole` compiles 20 files from dotnet/runtime tag `v11.0.1`, downloaded at
-build time, with our own `ConsolePal.Fauxole.cs`. It has the full public API and
+build time, with our own `ConsolePal.Xterm.cs`. It has the full public API and
 passes the same app tests. No upstream file is edited. Notes:
 
 - `SR` (error strings) is generated in the runtime repo, so we supply a small one.
@@ -188,7 +188,7 @@ that uses only .NET, and `AnsiConsoleInput`, its decoder. On an unknown platform
 terminal answers within 500 ms, and otherwise uses `DefaultNetConsole` as before. It
 has no browser-specific code.
 
-Tested in the browser with `test.cs`, by copying locally built Consolonia DLLs
+Tested in the browser with `BrowserTests.cs`, by copying locally built Consolonia DLLs
 over those of a published app: clicks, typing, paste, Esc, arrow keys, Shift+Tab,
 Ctrl+C, 24-bit color, exit, and the fallback when the probe gets no answer. Resizing
 takes 0.2 to 0.4 s instead of about 1.4 s. Not tested in the browser: drag, wheel and
@@ -240,12 +240,15 @@ Avalonia 12 apps bring SkiaSharp 3, which has no build for .NET 11's Emscripten;
 host's managed copy is found first, so apps get version 4 unchanged. This adds 2.4 MB
 (8.2 to 10.6 MB brotli) and about 2 minutes to a clean host build.
 
-`dotnet run test.cs pages` opens every page of the locally built gallery in three tabs
+`dotnet test --filter TestCategory=pages` opens every page of the locally built gallery in three tabs
 at once: no crash. Pages typically open in about 0.25 s; AutoCompleteBox takes about 6 s
 and Calendar about 4.5 s, with three tabs competing.
 
-**Unexplained:** one Consolonia start in roughly 100 hung with no error. It did not
-recur in 39 starts by `test.cs starts` or in four more test runs.
+**Unexplained:** two Consolonia starts have failed on their own. One hung with no error. In
+the other the app started to load and then died with `FileNotFoundException: Could not load
+file or assembly 'System.Net.Http, Version=11.0.0.0'`, although the site ships it. That makes a
+loading race in the experimental threaded runtime likely, but it is not proven. Neither came
+back in 81 starts by `TestCategory=starts` or in several more full test runs.
 
 Any link can make the page run any package, so the host must be on an origin of its own.
 
@@ -254,6 +257,13 @@ Any link can make the page run any package, so the host must be on an origin of 
 The single-threaded host, the first spike console (`FakeConsole`) and their Node tests
 produced the single-threaded results above and have been removed.
 
-In `spikes/phase0`: `pwsh build.ps1` (about 1 minute; expects the Consolonia repo next
-to this one), then `dotnet run serve.cs` to use it or `dotnet run test.cs` to test it.
-`dotnet run test.cs soak` and `dotnet run test.cs stress` run the longer checks.
+In `src`: `pwsh build.ps1` (about 2 minutes) publishes the site to `artifacts/site` and the
+test apps to `artifacts/apps`; `-SiteOnly` builds just the site. It uses the Consolonia repo
+next to this one if there is one, and tests that need it are skipped otherwise. Then:
+
+- `dotnet run --project DotNetTools.Net.LocalWeb` serves it at http://127.0.0.1:8080.
+- `dotnet test DotNetTools.Net.Tests` runs the browser tests. Slow ones run only when named:
+  `--filter TestCategory=pages` (or `soak`, `starts`, `stress`).
+
+`.github/workflows/deploy.yml` builds, tests and publishes to Azure Static Web Apps when started
+by hand. It needs the secret `AZURE_STATIC_WEB_APPS_API_TOKEN`. It has not been run yet.
