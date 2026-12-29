@@ -71,6 +71,9 @@ public class BrowserTests
             await t.Page.Keyboard.PressAsync("End"); await t.Page.EvaluateAsync("() => term.paste(' pasted é 😀 done')"); await t.Shows(" done|");
             t.Check((await t.Screen()).Contains("hellXo pasted é 😀"), "pasted text");
             await t.Page.Keyboard.PressAsync("Backspace"); await t.Shows(" don|");
+            // The start of a terminal string that never ends must not swallow typing for good.
+            await t.Page.EvaluateAsync("() => term.input('\\x1b]a')"); await Task.Delay(1500);
+            await t.Page.Keyboard.TypeAsync("Z"); await t.Shows(" donZ|");
         }),
         ("Consolonia when nothing answers the ANSI probe", Template, async t =>
         {
