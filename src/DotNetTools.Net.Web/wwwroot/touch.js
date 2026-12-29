@@ -1,46 +1,25 @@
 // Touch for xterm.js, which treats a tap as a mouse click and opens the on-screen keyboard each time. Here:
-// - a tap clicks, and opens the keyboard only over something that takes text,
+// - a tap clicks,
 // - a swipe turns the mouse wheel, or scrolls the history of an app that doesn't use the mouse, and
 // - a long press right-clicks, or drags with the left button if the finger then moves.
+// Only the button in the title bar opens the keyboard.
 // Apps need no changes. They see ordinary mouse input, made from the events below, which xterm.js encodes.
 
 const slop = 10; // how many pixels a finger may wander and still be tapping
-const longPress = 500, settle = 300; // ms; settle is how long an app gets to react to a tap
+const longPress = 500; // ms
 const wheelLines = 3; // the lines an app is taken to scroll for one wheel step
 
 export function addTouch(term, box, button) {
   const text = term.textarea, screen = term.element.querySelector('.xterm-screen');
 
-  // The app's text cursor (DECTCEM). Some apps hide it while they draw, so it counts as hidden only after a moment.
-  let shown = true, hiddenAt = 0;
-  const watchCursor = (final, show) => term.parser.registerCsiHandler({ prefix: '?', final }, params => {
-    if (params.includes(25)) {
-      if (shown && !show) hiddenAt = performance.now();
-      shown = show;
-    }
-    return false; // xterm.js handles it too
-  });
-  watchCursor('h', true);
-  watchCursor('l', false);
-  const cursorShown = () => shown || performance.now() - hiddenAt < 100;
-  const cursorAt = ({ y }) => {
-    const { top, height } = screen.getBoundingClientRect();
-    return cursorShown() && Math.floor((y - top) / height * term.rows) === term.buffer.active.cursorY;
-  };
-  // The pointer shape the app last asked for (OSC 22, see main.js). Only 'text' is telling: many apps leave their text
-  // fields at 'default', or don't use shapes at all.
-  const overText = () => term.element.style.cursor === 'text';
-
   // xterm.js keeps the focus in its text box, for typing. inputmode="none" allows that without the on-screen keyboard.
   // Browsers look at it when the box gets the focus, so changing it means focusing again, which the app shouldn't notice.
   let refocusing = false;
   for (const type of ['focus', 'blur']) window.addEventListener(type, e => { if (refocusing && e.target === text) e.stopImmediatePropagation(); }, true);
-  const wanted = () => text.inputMode !== 'none';
-  // The visitor can close the keyboard without the page being told, but then the visible part of the page grows back.
+  // The page isn't told about the keyboard, but it covers part of the page.
   const covered = () => !window.visualViewport || innerHeight - visualViewport.height * visualViewport.scale > 100;
   function keyboard(open) {
     button.setAttribute('aria-pressed', open);
-    if (open === wanted() && document.activeElement === text && (!open || covered())) return;
     text.inputMode = open ? 'text' : 'none';
     refocusing = document.activeElement === text;
     if (refocusing) text.blur();
@@ -59,9 +38,20 @@ export function addTouch(term, box, button) {
     text.setAttribute('autocorrect', 'off');
   }
   if (matchMedia('(pointer: coarse)').matches) start();
-  window.visualViewport?.addEventListener('resize', () => button.setAttribute('aria-pressed', wanted() && covered()));
+  // The visitor can also close it with the phone's own controls. The next tap must not bring it back.
+  function closed() {
+    if (!on) return;
+    text.inputMode = 'none';
+    button.setAttribute('aria-pressed', false);
+  }
+  let wasCovered = false;
+  window.visualViewport?.addEventListener('resize', () => {
+    if (wasCovered && !covered()) closed();
+    wasCovered = covered();
+  });
+  text.addEventListener('blur', closed); // iPhones take the focus away
   button.addEventListener('mousedown', e => e.preventDefault()); // keeps the focus in the terminal
-  button.addEventListener('click', () => keyboard(!(wanted() && covered())));
+  button.addEventListener('click', () => keyboard(text.inputMode === 'none'));
 
   const mouse = (type, at, button = 0, buttons = 0) => screen.dispatchEvent(new MouseEvent(type, {
     clientX: at.x, clientY: at.y, button, buttons, detail: 1, bubbles: true, cancelable: true, view: window,
@@ -104,7 +94,6 @@ export function addTouch(term, box, button) {
   }
 
   let touch = null; // { from, at, kind: 'tap' | 'swipe' | 'held' | 'drag', ... }
-  let settling = 0;
   function finish() {
     clearTimeout(touch?.timer);
     touch = null;
@@ -119,13 +108,11 @@ export function addTouch(term, box, button) {
       finish();
       return;
     }
-    clearTimeout(settling);
     const { clientX: x, clientY: y } = e.touches[0], at = { x, y };
     const mine = touch = { from: at, at, kind: 'tap', speed: 0, time: e.timeStamp };
     mine.timer = setTimeout(() => { mine.kind = 'held'; navigator.vibrate?.(10); }, longPress);
     left = 0;
-    // Hovering first gives the app time to say, through the pointer's shape, what is under the finger before it lifts.
-    // iPhones open the keyboard only while the finger lifts.
+    // A mouse is always moved to a place before it clicks there.
     if (term.modes.mouseTrackingMode === 'any') mouse('mousemove', at);
   }, { passive: true });
 
@@ -159,14 +146,7 @@ export function addTouch(term, box, button) {
     if (kind === 'drag') mouse('mouseup', at);
     else if (kind === 'held') { if (usesMouse()) click(from, 2); }
     else if (kind === 'swipe') { if (e.timeStamp - time < 50) coast(from, speed); }
-    else if (!usesMouse()) keyboard(true); // a tap can only mean typing
-    else {
-      // The sure cases first, because iPhones may not open the keyboard later on.
-      if (overText() || cursorAt(from)) keyboard(true);
-      click(from, 0);
-      // A text cursor after the tap means that there is something to type in.
-      settling = setTimeout(() => keyboard(overText() || cursorShown()), settle);
-    }
+    else if (usesMouse()) click(from, 0);
   }, { passive: false });
 
   box.addEventListener('touchcancel', e => {

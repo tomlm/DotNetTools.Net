@@ -141,17 +141,19 @@ public class BrowserTests
         }),
 
         // Names that start with Touch get a phone-sized page with a touch screen. The on-screen keyboard itself can't be tested here.
-        ("Touch: taps click, and open the keyboard only for text", TextApp, async t =>
+        ("Touch: taps click and leave the keyboard alone", TextApp, async t =>
         {
             await t.Shows("Text:"); t.Check(!await t.Keyboard(), "starts without the keyboard");
-            await t.Tap("Click me"); await t.Shows("Clicked 1 time"); await Task.Delay(500); t.Check(!await t.Keyboard(), "a button leaves it closed");
-            await t.Tap("Text:", 0, -1); await t.Until("() => term.textarea.inputMode === 'text'", null, "a text box opens the keyboard");
-            await t.Page.Keyboard.TypeAsync("hello"); await t.Shows("Text: hello|");
-            await t.Tap("Click me"); await t.Shows("Clicked 2 time"); await t.Until("() => term.textarea.inputMode === 'none'", null, "a button closes the keyboard");
+            await t.Tap("Click me"); await t.Shows("Clicked 1 time");
+            await t.Tap("Text:", 0, -1); await Task.Delay(500); t.Check(!await t.Keyboard(), "a text box leaves it closed");
+            await t.Page.Locator("#keyboard").TapAsync(); t.Check(await t.Keyboard(), "the button opens it");
+            await t.Page.Keyboard.TypeAsync("hello"); await t.Shows("Text: hello|"); // the text box still has the focus
+            await t.Tap("Click me"); await t.Shows("Clicked 2 time"); await Task.Delay(500); t.Check(await t.Keyboard(), "a tap leaves it open");
         }),
-        ("Touch: a tap in a plain app opens the keyboard", App("Keys"), async t =>
+        ("Touch: typing in a plain app", App("Keys"), async t =>
         {
-            await t.Prints("press a key"); await t.Tap("press"); t.Check(await t.Keyboard(), "open");
+            await t.Prints("press a key"); await t.Tap("press"); t.Check(!await t.Keyboard(), "a tap leaves the keyboard closed");
+            await t.Page.Locator("#keyboard").TapAsync(); t.Check(await t.Keyboard(), "the button opens it");
             await t.Page.Keyboard.TypeAsync("x"); await t.Prints("name? ");
         }),
         ("Touch: a swipe moves a list with the finger", Gallery, async t =>
@@ -188,13 +190,23 @@ public class BrowserTests
             await t.Shows("Click me");
             // Stands in for the keyboard, which takes away part of the visible page.
             await t.Page.EvaluateAsync("""
-                () => Object.defineProperty(visualViewport, 'height', { get: () => innerHeight - (term.textarea.inputMode === 'text' && !window.dismissed ? 300 : 0) })
+                () => {
+                  window.up = false;
+                  Object.defineProperty(visualViewport, 'height', { get: () => innerHeight - (up ? 300 : 0) });
+                  window.show = value => { up = value; visualViewport.dispatchEvent(new Event('resize')); };
+                }
                 """);
             var button = t.Page.Locator("#keyboard");
-            await button.TapAsync(); t.Check(await t.Keyboard(), "opens");
-            await button.TapAsync(); t.Check(!await t.Keyboard(), "closes");
-            await button.TapAsync(); await t.Page.EvaluateAsync("() => { window.dismissed = true; window.refocused = 0; const f = term.textarea.focus; term.textarea.focus = function (o) { refocused++; f.call(this, o); }; }");
-            await button.TapAsync(); t.Check(await t.Keyboard() && await t.Page.EvaluateAsync<int>("() => refocused") == 1, "opens again after the visitor closed it");
+            async Task Is(bool open, string what) => t.Check(await t.Keyboard() == open && await button.GetAttributeAsync("aria-pressed") == (open ? "true" : "false"), what);
+            await button.TapAsync(); await Is(true, "opens"); await t.Page.EvaluateAsync("() => show(true)"); await Is(true, "stays open");
+            await button.TapAsync(); await t.Page.EvaluateAsync("() => show(false)"); await Is(false, "closes");
+            // The visitor closes it: Android only takes the keyboard away, iPhones also the focus.
+            foreach (string close in new[] { "() => show(false)", "() => { term.textarea.blur(); show(false); }" })
+            {
+                await button.TapAsync(); await t.Page.EvaluateAsync("() => show(true)"); await Is(true, "opens again");
+                await t.Page.EvaluateAsync(close); await t.Tap("Click me"); await Task.Delay(200); await Is(false, $"stays closed after {close}");
+            }
+            await t.Shows("Clicked 2 time");
         }),
 
         ("Tool: dotnetsay", "tool/dotnetsay?arg=hello", async t => { await t.Shows("hello"); await t.Ends("exit 0"); }),

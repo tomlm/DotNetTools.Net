@@ -7,7 +7,7 @@ The website: static files that load .NET in the browser, fetch a console app and
 | `Program.cs` | Reads the page's address, loads the app and runs it on a thread of its own |
 | `ToolPackage.cs` | Reads tool packages straight from nuget.org |
 | `wwwroot/main.js` | The part that must be JavaScript: starts .NET and connects it to xterm.js |
-| `wwwroot/touch.js` | Turns taps, swipes and long presses into mouse input, and decides when to open the on-screen keyboard |
+| `wwwroot/touch.js` | Turns taps, swipes and long presses into mouse input, and opens the on-screen keyboard from the button in the title bar |
 | `wwwroot/staticwebapp.config.json` | Headers and routing for Azure Static Web Apps |
 | `wwwroot/xterm/` | xterm.js and its add-ons, with their licenses |
 
