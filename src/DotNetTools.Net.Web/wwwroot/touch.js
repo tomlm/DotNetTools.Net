@@ -1,13 +1,13 @@
 // Touch for xterm.js, which treats a tap as a mouse click and opens the on-screen keyboard each time. Here:
 // - a tap clicks,
-// - a swipe turns the mouse wheel, or scrolls the history of an app that doesn't use the mouse, and
+// - a swipe turns the mouse wheel, with Shift to go sideways, or scrolls the history of an app that doesn't use the mouse, and
 // - a long press right-clicks, or drags with the left button if the finger then moves.
 // Only the button in the title bar opens the keyboard.
 // Apps need no changes. They see ordinary mouse input, made from the events below, which xterm.js encodes.
 
 const slop = 10; // how many pixels a finger may wander and still be tapping
 const longPress = 500; // ms
-const wheelLines = 3; // the lines an app is taken to scroll for one wheel step
+const wheelLines = 3, wheelColumns = 3; // how far an app is taken to scroll for one wheel step
 
 export function addTouch(term, box, button) {
   const text = term.textarea, screen = term.element.querySelector('.xterm-screen');
@@ -18,6 +18,8 @@ export function addTouch(term, box, button) {
   for (const type of ['focus', 'blur']) window.addEventListener(type, e => { if (refocusing && e.target === text) e.stopImmediatePropagation(); }, true);
   // The page isn't told about the keyboard, but it covers part of the page.
   const covered = () => !window.visualViewport || innerHeight - visualViewport.height * visualViewport.scale > 100;
+  // Chrome and Edge can be asked for it. On Windows, giving the text box the focus isn't enough.
+  const direct = navigator.virtualKeyboard;
   function keyboard(open) {
     button.setAttribute('aria-pressed', open);
     text.inputMode = open ? 'text' : 'none';
@@ -25,6 +27,7 @@ export function addTouch(term, box, button) {
     if (refocusing) text.blur();
     text.focus({ preventScroll: true });
     refocusing = false;
+    if (open) direct?.show(); else direct?.hide();
   }
 
   // Without a touch screen nothing changes. A computer that has one starts here at the first touch.
@@ -34,6 +37,7 @@ export function addTouch(term, box, button) {
     on = true;
     button.hidden = false;
     text.inputMode = 'none';
+    text.setAttribute('virtualkeyboardpolicy', 'manual'); // show() needs this
     text.setAttribute('autocapitalize', 'off');
     text.setAttribute('autocorrect', 'off');
   }
@@ -64,7 +68,20 @@ export function addTouch(term, box, button) {
 
   // Scrolls what is at a place by a distance in pixels. What is left of a line waits for the next call.
   let left = 0;
-  function scroll(at, distance) {
+  function scroll(at, distance, sideways) {
+    if (sideways) {
+      if (!usesMouse()) return;
+      left += distance;
+      const step = screen.getBoundingClientRect().width / term.cols * wheelColumns, steps = Math.trunc(left / step);
+      left -= steps * step;
+      // xterm.js ignores the wheel when Shift is down, so this goes to the part of it that writes mouse reports.
+      const { _mouseService, coreMouseService } = term._core;
+      const place = _mouseService.getMouseReportCoords({ clientX: at.x, clientY: at.y }, screen);
+      if (place) for (let i = 0; i < Math.abs(steps); i++) {
+        coreMouseService.triggerMouseEvent({ ...place, button: 4, action: steps > 0 ? 1 : 0, ctrl: false, alt: false, shift: true });
+      }
+      return;
+    }
     const history = !usesMouse() && term.buffer.active.type === 'normal';
     const step = screen.getBoundingClientRect().height / term.rows * (usesMouse() ? wheelLines : 1);
     left += distance;
@@ -81,12 +98,12 @@ export function addTouch(term, box, button) {
 
   // After a swipe the scrolling carries on and slows down, until the next touch.
   let coasting = 0;
-  function coast(at, speed) {
+  function coast(at, speed, sideways) {
     let last = performance.now();
     const frame = now => {
       const ms = Math.max(0, now - last);
       last = now;
-      scroll(at, speed * ms);
+      scroll(at, speed * ms, sideways);
       speed *= Math.exp(-ms / 325);
       if (Math.abs(speed) > 0.05) coasting = requestAnimationFrame(frame);
     };
@@ -125,14 +142,15 @@ export function addTouch(term, box, button) {
       if (Math.hypot(x - touch.from.x, y - touch.from.y) < slop) return;
       clearTimeout(touch.timer);
       if (touch.kind === 'held') mouse('mousedown', touch.from, 0, 1);
+      touch.sideways = Math.abs(x - touch.from.x) > Math.abs(y - touch.from.y);
       touch.kind = touch.kind === 'held' ? 'drag' : 'swipe';
     }
     if (touch.kind === 'drag') mouse('mousemove', at, 0, 1);
     else {
-      const distance = touch.at.y - y, ms = Math.max(1, e.timeStamp - touch.time);
+      const distance = touch.sideways ? touch.at.x - x : touch.at.y - y, ms = Math.max(1, e.timeStamp - touch.time);
       touch.speed = 0.7 * distance / ms + 0.3 * touch.speed;
       touch.time = e.timeStamp;
-      scroll(touch.from, distance);
+      scroll(touch.from, distance, touch.sideways);
     }
     touch.at = at;
   }, { passive: false });
@@ -141,11 +159,11 @@ export function addTouch(term, box, button) {
     e.stopPropagation();
     if (!touch) return;
     if (e.cancelable) e.preventDefault(); // or the browser clicks as well
-    const { kind, from, at, speed, time } = touch;
+    const { kind, from, at, speed, time, sideways } = touch;
     finish();
     if (kind === 'drag') mouse('mouseup', at);
     else if (kind === 'held') { if (usesMouse()) click(from, 2); }
-    else if (kind === 'swipe') { if (e.timeStamp - time < 50) coast(from, speed); }
+    else if (kind === 'swipe') { if (e.timeStamp - time < 50) coast(from, speed, sideways); }
     else if (usesMouse()) click(from, 0);
   }, { passive: false });
 

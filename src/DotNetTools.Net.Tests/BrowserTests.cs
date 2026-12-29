@@ -185,6 +185,50 @@ public class BrowserTests
             await t.Swipe("Click me", 4, 3, hold: 700); await Task.Delay(100);
             sent = await Sent(); t.Check(Regex.IsMatch(sent, "^35M 0M (32M )+0m$"), $"drags: {sent}");
         }),
+        ("Touch: hold and drag a splitter", Gallery, async t =>
+        {
+            await t.OpenPage("GridSplitter", "┼");
+            async Task<(int X, int Y)> Cross() { int y = await t.Row("┼"); return ((await t.Screen()).Split('\n')[y].IndexOf('┼'), y); }
+            var start = await Cross();
+            await t.Swipe("┼", 10, 0, hold: 700, left: 1, up: 5); await Task.Delay(700); var across = await Cross();
+            t.Check(across.X - start.X is >= 9 and <= 11 && across.Y == start.Y, $"sideways, from {start} to {across}");
+            await t.Swipe("┼", 0, 5, hold: 700, left: 5); await Task.Delay(700); var down = await Cross();
+            t.Check(down.Y - start.Y is >= 4 and <= 6 && down.X == across.X, $"down, from {across} to {down}");
+        }),
+        ("Touch: hold and drag a slider", Gallery, async t =>
+        {
+            await t.OpenPage("Slider", "🠷");
+            async Task<int> Thumb() => (await t.Screen()).Split('\n').First(l => l.Contains("🠷")).IndexOf("🠷");
+            int from = await Thumb(); await t.Swipe("🠷", 20, 0, hold: 700, left: 1); await Task.Delay(700);
+            int moved = await Thumb() - from; t.Check(moved is >= 17 and <= 22, $"moved {moved} columns for 20");
+        }),
+        ("Touch: hold and drag selects text", Gallery, async t =>
+        {
+            await t.OpenPage("TextBox", "Lorem ipsum");
+            const string color = "() => { const b = term.buffer.active; for (let y = 0; y < term.rows; y++) { const l = b.getLine(b.viewportY + y), x = l.translateToString().indexOf('Lorem'); if (x >= 0) return l.getCell(x + 6).getBgColor(); } }";
+            int before = await t.Page.EvaluateAsync<int>(color);
+            await t.Swipe("Lorem", 12, 0, hold: 700); await Task.Delay(700);
+            t.Check(await t.Page.EvaluateAsync<int>(color) != before, "the text is highlighted");
+            await t.Page.Keyboard.TypeAsync("Z"); await t.Shows("LZ"); // what was selected is replaced
+        }),
+        ("Touch: a sideways swipe scrolls sideways", Gallery, async t =>
+        {
+            await t.OpenPage("ScrollViewer", "Bill Ames");
+            await t.Page.SetViewportSizeAsync(700, 768); await Task.Delay(1000); // too narrow for the picture
+            async Task<int> Column() => (await t.Screen()).Split('\n').First(l => l.Contains("Ames")).IndexOf("Ames");
+            int from = await Column(), row = await t.Row("Ames");
+            await t.Swipe("Ames", -9, 0, left: -15); await Task.Delay(700);
+            int moved = from - await Column();
+            t.Note = $"moved {moved} columns for 9";
+            t.Check(moved is >= 1 and <= 12 && await t.Row("Ames") == row, t.Note);
+        }),
+        ("Touch: hold and drag a message box", Gallery, async t =>
+        {
+            await t.OpenPage("MessageBox", "Show Ok/Cancel"); await t.Tap("Show Ok/Cancel"); await t.Shows("Cancel Message box"); await Task.Delay(500);
+            async Task<(int X, int Y)> Title() { int y = await t.Row("Message box"); return ((await t.Screen()).Split('\n')[y].IndexOf("Message box"), y); }
+            var from = await Title(); await t.Swipe("Message box", 8, 6, hold: 700); await Task.Delay(700); var to = await Title();
+            t.Check(to.X - from.X is >= 7 and <= 9 && to.Y - from.Y is >= 5 and <= 7, $"from {from} to {to}");
+        }),
         ("Touch: keyboard button", Template, async t =>
         {
             await t.Shows("Click me");
@@ -196,10 +240,12 @@ public class BrowserTests
                   window.show = value => { up = value; visualViewport.dispatchEvent(new Event('resize')); };
                 }
                 """);
+            await t.Page.EvaluateAsync("() => { window.asked = []; for (const what of ['show', 'hide']) navigator.virtualKeyboard[what] = () => asked.push(what); }");
             var button = t.Page.Locator("#keyboard");
             async Task Is(bool open, string what) => t.Check(await t.Keyboard() == open && await button.GetAttributeAsync("aria-pressed") == (open ? "true" : "false"), what);
             await button.TapAsync(); await Is(true, "opens"); await t.Page.EvaluateAsync("() => show(true)"); await Is(true, "stays open");
             await button.TapAsync(); await t.Page.EvaluateAsync("() => show(false)"); await Is(false, "closes");
+            string asked = await t.Page.EvaluateAsync<string>("() => asked.join()"); t.Check(asked == "show,hide", $"asks the browser: {asked}");
             // The visitor closes it: Android only takes the keyboard away, iPhones also the focus.
             foreach (string close in new[] { "() => show(false)", "() => { term.textarea.blur(); show(false); }" })
             {
@@ -417,8 +463,16 @@ sealed class Tab
     public async Task<int> Row(string word) => (await Screen()).Split('\n').ToList().FindIndex(l => l.Contains(word));
 
     public Task Tap(string word, int right = 1, int down = 0, int hold = 80) => Touch(word, right, down, 0, 0, hold);
-    /// <summary>Moves a finger that starts on a word, by a number of cells, and rests before lifting it.</summary>
-    public Task Swipe(string word, int right, int down, int hold = 0) => Touch(word, 1, 0, right, down, hold);
+    /// <summary>Moves a finger that starts on a word, or a number of cells left of it or above, and rests before lifting it.</summary>
+    public Task Swipe(string word, int right, int down, int hold = 0, int left = 0, int up = 0) => Touch(word, 1 - left, -up, right, down, hold);
+
+    /// <summary>Opens a page of the gallery at the size of a tablet.</summary>
+    public async Task OpenPage(string name, string shows)
+    {
+        await Page.SetViewportSizeAsync(1024, 768); await Shows("Welcome to Consolonia!");
+        for (int i = 0; i < 4 && await Row(name) < 0; i++) { await Page.Mouse.MoveAsync(80, 400); await Page.Mouse.WheelAsync(0, 400); await Task.Delay(500); }
+        await Tap(name); await Shows(shows); await Task.Delay(500);
+    }
 
     async Task Touch(string word, int x, int y, int right, int down, int hold)
     {
