@@ -182,7 +182,7 @@ has no code for it.
 ### Mouse and true color: a change in Consolonia
 
 `DefaultNetConsole` never turns on mouse reporting and cannot decode it. The fix is in
-the Consolonia repo (uncommitted on `main` as of 2026-12-28): `AnsiConsole`, a driver
+the Consolonia repo (pull request 784): `AnsiConsole`, a driver
 that uses only .NET, and `AnsiConsoleInput`, its decoder. On an unknown platform
 `UseAutoDetectedConsole` sends a device attributes request, uses `AnsiConsole` if the
 terminal answers within 500 ms, and otherwise uses `DefaultNetConsole` as before. It
@@ -195,8 +195,8 @@ takes 0.2 to 0.4 s instead of about 1.4 s. Not tested in the browser: drag, whee
 clipboard copy.
 
 `AnsiConsole` also runs on Linux, though Consolonia still picks `CursesConsole` there.
-`spikes/linux-input` sends both drivers the same input through a simulated terminal
-(`test.py`) and runs the app in tmux (`tmux.sh`). Not tested: macOS, SSH, a bare Linux
+It was compared with that driver through a simulated terminal and in tmux; the scripts were in
+`spikes/linux-input`, since deleted (see the git history). Not tested: macOS, SSH, a bare Linux
 console, and real Kitty or xterm.
 
 ### Known runtime bugs
@@ -233,19 +233,26 @@ any origin, so no server of ours is involved. The loader is `Host/ToolPackage.cs
 | `csharprepl`, interactively | Starts, but needs the .NET SDK on disk to compile |
 | `consolonia.gallery` 12.1.4.22 | Works, with 16 colors and no mouse until a release has `AnsiConsole` |
 
-### Terminal.Gui
+### Terminal.Gui and the Windows console
 
-Terminal.Gui 1 (`notepad.tui`, for example) fails here. We decided not to change loaded code, so
-the page only says which native library is missing. Three things stand in the way:
+Terminal.Gui 1 (`notepad.tui`, for example) works because the page tells it that it runs on Windows:
 
-- It takes any system but Windows for Unix, and its Unix driver needs `libc` and ncurses. Apps
-  can choose its driver on `System.Console` with `Application.UseSystemConsole = true`.
-- That driver starts `bash` to detect WSL, and `Process` throws `PlatformNotSupportedException`.
-- In 1.17 to 1.19, `NetMainLoop.NetInputHandler` calls `Peek` on a queue the main thread may just
-  have emptied. That ends its input task, and here all input stopped within about 20 keys.
+- `Win32.cs` in ConsolePal supplies the `kernel32` and `user32` functions its Windows driver calls,
+  in C#, on xterm.js. Blocks of cells become ANSI text; keys and mouse reports become input records.
+- `Environment.OSVersion` says Windows, by setting a private field, and only for apps with an
+  assembly that imports `CreateConsoleScreenBuffer`. Nothing in the app is changed.
 
-With all three patched in memory as an experiment it worked, at 50 to 100 ms per key.
-Terminal.Gui 2 has not been tried.
+Tested with `notepad.tui` only: typing, menus, mouse, resizing, copy and paste inside the app, and
+quitting. A key takes 50 to 110 ms; why that varies is not known. Not tested: copying to the real
+clipboard, wide characters, and Terminal.Gui 2.
+
+Without this, Terminal.Gui takes the browser for Unix and needs `libc`, ncurses and `bash`. Its
+driver on `System.Console` is no way out: in 1.17 to 1.19, `NetMainLoop.NetInputHandler` calls
+`Peek` on a queue the main thread may just have emptied, and here all input stopped within about
+20 keys.
+
+This does not reach apps that ask `OperatingSystem.IsWindows()`, such as `lazydotide` and
+Consolonia. That answer is compiled into .NET's core library.
 
 ### Replacing more of .NET
 
@@ -257,11 +264,14 @@ With it `lazydotide` 0.1.5 gets past its `FileWatcher` and then needs `libc` for
 
 ### Supplying native functions in C#
 
-Tried and dropped. An app loaded at runtime can call native functions that the host writes in C#:
+Used for the Windows console (above). First tried with `libc` and ncurses, which were dropped. An app
+loaded at runtime can call native functions that the host writes in C#:
 
 - The runtime looks native functions up by library name in a table made when the site is built.
   A `DllImport` in the host puts a function in it, and a `NativeFileReference` named after the
-  library makes the library known. The runtime turns `libc` into `libc.so` before it looks.
+  library makes the library known, as does adding its name to `_WasmPInvokeModules`. The runtime
+  turns `libc` into `libc.so` before it looks. Names are case-sensitive.
+- A small struct passed by value arrives as an address, and a returned one is an address passed first.
 - The table maps the name `isatty` to the C symbol `isatty`. Compiling it with
   `-Disatty=our_isatty` (`EmccExtraCFlags`) points it at a C# method marked
   `[UnmanagedCallersOnly(EntryPoint = "our_isatty")]`.

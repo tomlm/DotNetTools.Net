@@ -67,6 +67,21 @@ internal static partial class ConsolePal
         get { lock (s_input) { if (s_input.Count == 0) Fill(0); return s_input.Count > 0; } }
     }
 
+    /// <summary>Waits for input, and takes it if it starts with the pattern. The prefix tells when more is still to come.</summary>
+    internal static Match? TakeInput(Regex pattern, string prefix)
+    {
+        lock (s_input)
+        {
+            while (s_input.Count == 0) Fill(-1);
+            while (true)
+            {
+                string text = new([.. s_input]);
+                if (pattern.Match(text) is { Success: true } match) { s_input.RemoveRange(0, match.Length); return match; }
+                if (!text.StartsWith(prefix, StringComparison.Ordinal) || !Fill(20)) return null;
+            }
+        }
+    }
+
     public static ConsoleKeyInfo ReadKey(bool intercept)
     {
         ConsoleKeyInfo key;
@@ -126,6 +141,8 @@ internal static partial class ConsolePal
     public static Stream OpenStandardOutput() => new TerminalStream(FileAccess.Write);
     public static Stream OpenStandardError() => new TerminalStream(FileAccess.Write);
 
+    internal static void WriteRaw(byte[] data) => Js.Write(data);
+
     static void Ansi(string sequence)
     {
         Console.Out.Flush();
@@ -133,7 +150,7 @@ internal static partial class ConsolePal
     }
 
     // ConsoleColor orders its bits blue-green-red; ANSI orders them red-green-blue.
-    static int AnsiColor(ConsoleColor c) => ((int)c & 8) * 60 / 8 + (((int)c & 1) << 2 | (int)c & 2 | ((int)c & 4) >> 2);
+    internal static int AnsiColor(ConsoleColor c) => ((int)c & 8) * 60 / 8 + (((int)c & 1) << 2 | (int)c & 2 | ((int)c & 4) >> 2);
 
     public static ConsoleColor ForegroundColor { get => s_fore; set { s_fore = value; Ansi((int)value < 0 ? "\e[39m" : $"\e[{30 + AnsiColor(value)}m"); } }
     public static ConsoleColor BackgroundColor { get => s_back; set { s_back = value; Ansi((int)value < 0 ? "\e[49m" : $"\e[{40 + AnsiColor(value)}m"); } }

@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Loader;
 using System.Text;
@@ -101,6 +103,7 @@ static partial class Runner
         AssemblyLoadContext.Default.Resolving += (context, name) =>
             app.Assemblies.TryGetValue(name.Name!, out var image) ? context.LoadFromStream(new MemoryStream(image)) : null;
         foreach (var (path, data) in app.Files) WriteFile(path, data);
+        if (app.Assemblies.Values.Append(app.Main).Any(UsesWindowsScreenBuffer)) SayWindows();
 
         var assembly = AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(app.Main));
         var entry = assembly.EntryPoint ?? throw new AppLoadException("The app has no entry point.");
@@ -114,6 +117,23 @@ static partial class Runner
         }
         return $"exit {result ?? 0} via {target.Name}";
     }
+
+    /// <summary>
+    /// An app that brings its own driver for the Windows console, which Win32.cs in DotNetTools.Net.ConsolePal can serve.
+    /// Its other choice is usually native curses, which can't run here.
+    /// </summary>
+    static bool UsesWindowsScreenBuffer(byte[] assembly)
+    {
+        using var pe = new PEReader(new MemoryStream(assembly));
+        if (!pe.HasMetadata) return false;
+        var reader = pe.GetMetadataReader();
+        return reader.TypeDefinitions.SelectMany(t => reader.GetTypeDefinition(t).GetMethods())
+            .Select(m => reader.GetMethodDefinition(m).GetImport())
+            .Any(i => !i.Name.IsNil && reader.StringComparer.Equals(i.Name, "CreateConsoleScreenBuffer"));
+    }
+
+    static void SayWindows() => typeof(Environment).GetField("s_osVersion", BindingFlags.NonPublic | BindingFlags.Static)!
+        .SetValue(null, new OperatingSystem(PlatformID.Win32NT, new Version(10, 0, 19045)));
 
     static void WriteFile(string path, byte[] data)
     {

@@ -131,8 +131,16 @@ public class BrowserTests
             await Task.Delay(1500);
             t.Check(await t.Result() is null, "still runs");
         }),
-        // Terminal.Gui takes anything but Windows for Unix.
-        ("Known failure: Tool notepad.tui", "tools/notepad.tui", t => t.Ends("needs the native library \"libc\"")),
+        // Terminal.Gui 1 drives the Windows console through kernel32.
+        ("Tool: notepad.tui", "tools/notepad.tui", async t =>
+        {
+            await t.Shows("File  Edit"); await Task.Delay(500);
+            await t.Page.Keyboard.TypeAsync("Hello, 1+1=2?"); await t.Shows("Hello, 1+1=2?");
+            await t.Page.Keyboard.PressAsync("Control+a"); await t.Page.Keyboard.PressAsync("Control+c");
+            await t.Page.Keyboard.PressAsync("End"); await t.Page.Keyboard.PressAsync("Control+v"); await t.Shows("Hello, 1+1=2?Hello, 1+1=2?");
+            await t.Click("Edit"); await t.Shows("│ Undo "); await t.Page.Keyboard.PressAsync("Escape"); await Task.Delay(300);
+            await t.Click("File"); await t.Shows("Quit"); await t.Click("Quit"); await t.Shows("Don't Save"); await t.Click("Don't"); await t.Ends("exit 0");
+        }),
         ("Tool: not a tool", "tool/newtonsoft.json", t => t.Ends("is not a .NET tool")),
         ("Tool: no such package", "tool/no-such-package-dotnettools", t => t.Ends("nuget.org has no package")),
     ];

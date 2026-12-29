@@ -10,6 +10,7 @@ It builds a file named `System.Console.dll` with the same identity as Microsoft'
 |---|---|
 | `sources.txt` | The files taken unedited from [dotnet/runtime](https://github.com/dotnet/runtime): the public API and the key parser |
 | `ConsolePal.Xterm.cs` | Ours: the platform layer that .NET writes separately for each operating system |
+| `Win32.cs` | Ours: the Windows console functions in `kernel32` and `user32` that some apps, such as those on Terminal.Gui 1, call directly |
 | `Shims.cs` | Ours: error messages, and a stand-in for the Ctrl+C signal |
 
 The build downloads Microsoft's files once, into `artifacts/upstream`. `../RuntimeLibrary.targets` does that and is shared with [FileSystemWatcher](../DotNetTools.Net.FileSystemWatcher).

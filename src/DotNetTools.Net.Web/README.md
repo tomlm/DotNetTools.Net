@@ -20,6 +20,7 @@ The website: static files that load .NET in the browser, fetch a console app and
 The project file also makes these substitutions:
 
 - **`System.Console` and `FileSystemWatcher`** are replaced by our [ConsolePal](../DotNetTools.Net.ConsolePal) and [FileSystemWatcher](../DotNetTools.Net.FileSystemWatcher).
+- **Windows console functions** (`kernel32`, `user32`) come from ConsolePal. For an app that brings its own driver for them, `Environment.OSVersion` says Windows.
 - **SkiaSharp and HarfBuzzSharp** are linked in, and used instead of the copies apps bring.
 
 ## Hosting

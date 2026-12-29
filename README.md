@@ -22,11 +22,11 @@ In `args`, write `&` as `%26`, `#` as `%23` and `+` as `%2B`.
 
 ## What works
 
-Tools written purely in .NET have a good chance: arguments, exit codes, colors, `ReadKey`, `ReadLine`, threads, `async Main`, HTTP to sites that allow it, and full-screen apps such as those built with [Consolonia](https://github.com/Consolonia/Consolonia).
+Tools written purely in .NET have a good chance: arguments, exit codes, colors, `ReadKey`, `ReadLine`, threads, `async Main`, HTTP to sites that allow it, and full-screen apps such as those built with [Consolonia](https://github.com/Consolonia/Consolonia) or Terminal.Gui 1.
 
 What doesn't:
 
-- **Native libraries**, apart from SkiaSharp and HarfBuzzSharp, which the site includes. Terminal.Gui 1 is one example, as it needs `libc`.
+- **Native libraries**, apart from SkiaSharp and HarfBuzzSharp, and the Windows console functions, which the site supplies.
 - **Starting other programs**, such as `git` or `dotnet`.
 - **Your files.** A tool sees an empty in-memory file system that is gone when the tab closes.
 - **Tools that need the .NET SDK** or the ASP.NET Core or Windows Desktop runtimes.

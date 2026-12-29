@@ -27,6 +27,18 @@
     <!-- For restore only: SwapRuntimeLibraries builds them, earlier than references are normally built. -->
     <ProjectReference Include="@(OurLibrary)" ReferenceOutputAssembly="false" BuildReference="false" />
   </ItemGroup>
+  <!-- Win32.cs supplies these to apps. Names are case-sensitive. -->
+  <ItemGroup>
+    <_WasmPInvokeModules Include="kernel32.dll;user32.dll" />
+    <_WasmPInvokeModules Include="User32.dll" />
+  </ItemGroup>
+  <!-- Apps may pass strings and refs to native functions. The build looks only at the site's own code, and would leave this out. -->
+  <Target Name="FullMarshalling" AfterTargets="_ScanAssembliesDecideLightweightMarshaler">
+    <ItemGroup>
+      <_MonoComponent Remove="marshal-ilgen" />
+      <_MonoComponent Include="marshal-ilgen" />
+    </ItemGroup>
+  </Target>
   <!-- Ships our libraries in place of the runtime's. ResolveRuntimePackAssets has already copied its items
        to ReferenceCopyLocalPaths, so swap both. -->
   <Target Name="SwapRuntimeLibraries" AfterTargets="ResolveRuntimePackAssets"
