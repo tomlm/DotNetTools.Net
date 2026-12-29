@@ -8,13 +8,23 @@
     <NoWarn>$(NoWarn);CA1416</NoWarn>
     <!-- Loaded apps may need any of the class library. -->
     <PublishTrimmed>false</PublishTrimmed>
-    <!-- Use the runtime as shipped. Setting RunAOTCompilation at all, even to false, forces a relink. -->
-    <WasmBuildNative>false</WasmBuildNative>
+    <!-- Links Skia into the runtime, which takes about 2 minutes. -p:Skia=false uses the runtime as shipped. -->
+    <Skia Condition="'$(Skia)' == ''">true</Skia>
+    <!-- Setting RunAOTCompilation at all, even to false, forces a relink. -->
+    <WasmBuildNative Condition="'$(Skia)' != 'true'">false</WasmBuildNative>
+    <WasmBuildNative Condition="'$(Skia)' == 'true'">true</WasmBuildNative>
     <!-- Experimental multithreaded runtime: the app gets its own thread. Use index-mt.html. -->
     <WasmEnableThreads Condition="'$(Threads)' == 'true'">true</WasmEnableThreads>
     <!-- 'fake' swaps in FakeConsole; 'stock' keeps the shipped System.Console -->
     <ConsoleKind Condition="'$(ConsoleKind)' == ''">fake</ConsoleKind>
   </PropertyGroup>
+  <!-- Apps bring SkiaSharp 3 (Avalonia 12), which has no build for .NET 11's Emscripten. The host's own copy wins. -->
+  <ItemGroup Condition="'$(Skia)' == 'true'">
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.159.0" />
+    <PackageReference Include="HarfBuzzSharp" Version="15.0.0.100" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.WebAssembly" Version="15.0.0.100" />
+  </ItemGroup>
   <!-- ResolveRuntimePackAssets has already copied its items to ReferenceCopyLocalPaths, so swap both. -->
   <Target Name="SwapSystemConsole" AfterTargets="ResolveRuntimePackAssets"
           Condition="'$(ConsoleKind)' == 'fake' and '@(RuntimePackAsset)' != ''">

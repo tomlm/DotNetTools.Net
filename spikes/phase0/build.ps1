@@ -49,3 +49,4 @@ Invoke-Batch $jobs
 foreach ($name in 'ConsoloniaAppTemplate', 'ConsoloniaText') {
     Copy-Item ../../../Consolonia/src/Consolonia/bin/Debug/net8.0/Consolonia*.dll "out/apps/ansi/$name"
 }
+Invoke-Batch @(, @('publish', '../../../Consolonia/src/Consolonia.Gallery', '-c', 'Debug', '-o', 'out/apps/ansi/Consolonia.Gallery'))

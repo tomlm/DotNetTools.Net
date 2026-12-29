@@ -1,20 +1,66 @@
 // The part a browser needs in JavaScript: start .NET and connect it to xterm.js. The rest is in Program.cs.
 import { Terminal } from './xterm/xterm.mjs';
+import { Unicode11Addon } from './xterm/addon-unicode11.mjs';
+import { ClipboardAddon } from './xterm/addon-clipboard.mjs';
+import { ImageAddon } from './xterm/addon-image.mjs';
+import { WebglAddon } from './xterm/addon-webgl.mjs';
 import { dotnet } from './_framework/dotnet.js';
 
-const box = document.getElementById('term'), status = document.getElementById('status');
-const term = window.term = new Terminal({ convertEol: true });
+const element = id => document.getElementById(id);
+const status = text => { element('status').textContent = text; };
+
+const tool = /^\/tools?\/([\w.-]+?)(?:\.nupkg)?(?:\/|$)/.exec(location.pathname)?.[1];
+const name = tool ?? new URLSearchParams(location.search).get('app')?.split('/').pop().replace(/\.dll$/, '') ?? 'Fauxole';
+document.title = element('title').textContent = name;
+if (tool) {
+  element('package').querySelector('a').href = `https://www.nuget.org/packages/${tool}`;
+  element('package').hidden = false;
+}
+
+// addon-image 0.9.0 asks for a desynchronized canvas, which some GPUs draw as opaque: the first image would
+// black out all the text. Fixed upstream in xtermjs/xterm.js#5766; remove this once a release has it.
+const getContext = HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = function (type, options) {
+  return getContext.call(this, type, options?.desynchronized ? { ...options, desynchronized: false } : options);
+};
+
+const box = element('terminal');
+const term = window.term = new Terminal({
+  allowProposedApi: true, // required by the unicode11 addon
+  convertEol: true,
+  fontFamily: '"Cascadia Mono", Consolas, "DejaVu Sans Mono", Menlo, monospace',
+  fontSize: 15,
+  theme: { background: '#000000' },
+});
 const state = window.state = { output: '', result: null };
+term.loadAddon(new Unicode11Addon());
+term.unicode.activeVersion = '11';
+term.loadAddon(new ClipboardAddon());
+term.loadAddon(new ImageAddon({ sixelSupport: true, iipSupport: false }));
 term.open(box);
+// Ask browser and extension writing helpers to leave xterm's hidden text box alone; they draw over the app's cursor.
+for (const [name, value] of Object.entries({
+  writingsuggestions: 'false', autocomplete: 'off', spellcheck: 'false',
+  'data-gramm': 'false', 'data-gramm_editor': 'false', 'data-enable-grammarly': 'false', 'data-ms-editor': 'false',
+})) term.textarea.setAttribute(name, value);
+// WebGL draws box-drawing and block characters itself, so they join up whatever the font.
+try {
+  const webgl = new WebglAddon();
+  webgl.onContextLoss(() => webgl.dispose());
+  term.loadAddon(webgl);
+} catch (e) {
+  console.warn('WebGL renderer unavailable, using the DOM renderer', e);
+}
 
 function fit() {
-  const area = box.getBoundingClientRect(), screen = document.querySelector('.xterm-screen').getBoundingClientRect();
+  const area = box.getBoundingClientRect(), screen = box.querySelector('.xterm-screen').getBoundingClientRect();
   const cols = Math.floor(area.width / (screen.width / term.cols)), rows = Math.floor(area.height / (screen.height / term.rows));
   if (cols > 1 && rows > 0 && (cols !== term.cols || rows !== term.rows)) term.resize(cols, rows);
 }
 fit();
 new ResizeObserver(fit).observe(box);
 term.focus();
+term.write('Loading…');
 
 try {
   // On .NET 11 a thread with no pre-created worker never runs (dotnet/runtime#136492), so this
@@ -35,8 +81,13 @@ try {
   term.onData(text => TerminalInput.OnInput(encoder.encode(text)));
   // Without this Environment.GetCommandLineArgs is empty, and System.CommandLine for one then crashes.
   await runtime.runMain('Host', JSON.parse(await Runner.CommandLine(location.href)));
+  term.write('\r\x1b[K');
+  status('Running');
   state.result = await Runner.Start(location.href);
 } catch (e) {
   state.result = 'host error: ' + (e.stack ?? e);
 }
-status.textContent = state.result;
+
+const exit = /^exit (-?\d+)/.exec(state.result);
+status(exit ? `Exited with code ${exit[1]}` : 'Stopped by an error');
+if (!exit) term.write(`\r\n\x1b[91m${state.result}\x1b[0m\r\n`);

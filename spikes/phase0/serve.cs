@@ -27,7 +27,7 @@ Mount("", "out/host/wwwroot");
 Mount("/apps", "out/apps");
 
 await app.StartAsync();
-foreach (string path in new[] { "?app=/apps/ansi/ConsoloniaAppTemplate/ConsoloniaAppTemplate.dll", "?app=/apps/ansi/ConsoloniaText/ConsoloniaText.dll",
+foreach (string path in new[] { "tools/consolonia.gallery", "?app=/apps/ansi/Consolonia.Gallery/Consolonia.Gallery.dll", "?app=/apps/ansi/ConsoloniaAppTemplate/ConsoloniaAppTemplate.dll", "?app=/apps/ansi/ConsoloniaText/ConsoloniaText.dll",
     "?app=/apps/net11.0/Keys/Keys.dll", "?app=/apps/net11.0/Hello/Hello.dll", "tools/dotnetsay?args=this%20is%20a%20test", "tools/dotnet-outdated-tool?args=--help" })
     Console.WriteLine($"http://127.0.0.1:{port}/{path}");
 Console.WriteLine("Ctrl+C to stop");

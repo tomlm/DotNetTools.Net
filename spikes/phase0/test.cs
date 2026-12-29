@@ -1,6 +1,6 @@
 #:package Microsoft.Playwright@1.64.1
 #:property PublishAot=false
-// Runs the host in Chromium: dotnet run test.cs [part of a test name]. "soak" and "stress" only run when named.
+// Runs the host in Chromium: dotnet run test.cs [part of a test name]. "soak", "pages", "starts" and "stress" only run when named.
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
@@ -9,6 +9,7 @@ using Microsoft.Playwright;
 string here = Path.GetDirectoryName(SourcePath())!, filter = args.FirstOrDefault() ?? "";
 const string Site = "http://127.0.0.1:8123";
 const string Template = "?app=/apps/ansi/ConsoloniaAppTemplate/ConsoloniaAppTemplate.dll", TextApp = "?app=/apps/ansi/ConsoloniaText/ConsoloniaText.dll";
+const string Gallery = "?app=/apps/ansi/Consolonia.Gallery/Consolonia.Gallery.dll";
 static string App(string name, string framework = "net11.0") => $"?app=/apps/{framework}/{name}/{name}.dll";
 
 var tests = new (string Name, string Address, Func<Tab, Task> Test)[]
@@ -61,6 +62,12 @@ var tests = new (string Name, string Address, Func<Tab, Task> Test)[]
         await t.Shows("Click me");
         t.Check(!await t.Page.EvaluateAsync<bool>("() => !!term.buffer.active.getLine(term.buffer.active.viewportY + term.rows - 1).getCell(0).isBgRGB()"), "falls back to 16 colors");
     }),
+    ("Local gallery, mouse and color", Gallery, async t =>
+    {
+        await t.Shows("Welcome to Consolonia!");
+        t.Check(await t.Page.EvaluateAsync<bool>("() => !!term.buffer.active.getLine(5).getCell(5).isBgRGB()"), "24-bit color");
+        await t.ClickCell(4, 4); await t.Shows("ToggleButton"); // the third item, Button
+    }),
     ("Consolonia resize", Template, async t =>
     {
         await t.Shows("Click me");
@@ -71,7 +78,7 @@ var tests = new (string Name, string Address, Func<Tab, Task> Test)[]
             await t.Until("""
                 () => {
                   const r = document.querySelector('.xterm-screen').getBoundingClientRect(), b = term.buffer.active;
-                  const spare = [innerWidth - r.width, innerHeight - r.height];
+                  const box = document.getElementById('terminal').getBoundingClientRect(), spare = [box.width - r.width, box.height - r.height];
                   if (spare.some(p => p < 0) || spare[0] > r.width / term.cols || spare[1] > r.height / term.rows) return false;
                   if (b.getLine(b.viewportY + term.rows - 1).getCell(term.cols - 1).isBgDefault()) return false;
                   for (let y = 0; y < term.rows; y++) {
@@ -96,8 +103,15 @@ var tests = new (string Name, string Address, Func<Tab, Task> Test)[]
     ("Tool: csharprepl help", "tool/csharprepl?arg=--help", async t => { await t.Ends("exit 0"); t.Check(!t.Output.Contains("Unable to locate theme"), "theme files"); }),
     // Starts, but compiles nothing without the .NET SDK on disk.
     ("Known failure: Tool csharprepl used", "tool/csharprepl", async t => { await t.Shows(">"); await t.Page.Keyboard.TypeAsync("6 * 7\r"); await t.Shows("Could not determine the .NET SDK"); }),
-    // 189 MB, so this also covers partial download.
-    ("Known failure: Tool consolonia.gallery", "tool/consolonia.gallery", t => t.Ends("DllNotFoundException: libSkiaSharp")),
+    // 189 MB, so this also covers partial download. It needs Skia, which the host supplies.
+    ("Tool: consolonia.gallery", "tools/consolonia.gallery", async t =>
+    {
+        await t.Shows("Welcome to Consolonia!");
+        for (int i = 0; i < 3; i++) await t.Page.Keyboard.PressAsync("ArrowDown");
+        await t.Shows("CalendarPicker");
+        await Task.Delay(1500);
+        t.Check(await t.Result() is null, "still runs");
+    }),
     ("Tool: not a tool", "tool/newtonsoft.json", t => t.Ends("is not a .NET tool")),
     ("Tool: no such package", "tool/no-such-package-fauxole", t => t.Ends("nuget.org has no package")),
 
@@ -109,17 +123,73 @@ var tests = new (string Name, string Address, Func<Tab, Task> Test)[]
         for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 25; await Task.Delay(50)) { await t.Page.Keyboard.PressAsync("Enter"); presses++; }
         await t.Shows($"Clicked {presses} time");
     }),
+    ("pages 1", Gallery, EveryPage), ("pages 2", Gallery, EveryPage), ("pages 3", Gallery, EveryPage),
+    ("starts 1", "", ManyStarts), ("starts 2", "", ManyStarts), ("starts 3", "", ManyStarts),
     ("stress", App("Stress") + "&arg=2&arg=weak&arg=6", t => t.Ends("exit 0")),
 };
 
-using var server = Process.Start(new ProcessStartInfo("dotnet", ["run", Path.Combine(here, "serve.cs"), "8123"]) { RedirectStandardOutput = true })!;
+// Clicks every item in the gallery's list, scrolling it with the wheel, and counts the pages that changed the screen.
+static async Task EveryPage(Tab t)
+{
+    await t.Shows("Welcome to Consolonia!");
+    var seen = new HashSet<string>();
+    var unopened = new List<string>();
+    var times = new List<(long Ms, string Name)>();
+    for (int found = -1; found < seen.Count;)
+    {
+        found = seen.Count;
+        string[] rows = (await t.Screen()).Split('\n');
+        for (int y = 2; y < rows.Length - 1; y++)
+        {
+            string name = rows[y].Length > 22 ? rows[y][2..21].Trim() : "";
+            if (name == "" || !seen.Add(name)) continue;
+            string before = await t.Screen();
+            await t.ClickCell(4, y);
+            var clock = Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < 10000 && await t.Screen() == before) await Task.Delay(50);
+            if (await t.Screen() == before) unopened.Add(name); else times.Add((clock.ElapsedMilliseconds, name));
+            await Task.Delay(200);
+            t.Check(await t.Result() is null && t.Errors.Count == 0, $"stopped at {name}, page {seen.Count}");
+        }
+        await t.Page.Mouse.WheelAsync(0, 2000);
+        await Task.Delay(700);
+    }
+    // The first item, Welcome, is already open.
+    t.Check(seen.Count > 35 && unopened.All(n => n == "Welcome"), $"of {seen.Count} pages these did not open: {string.Join(", ", unopened)}");
+    t.Note = $"{seen.Count} pages, typically {times.Order().ElementAt(times.Count / 2).Ms} ms, slowest {string.Join(", ", times.OrderDescending().Take(3))}";
+}
+
+// Loads a Consolonia app over and over, to catch a start that hangs.
+static async Task ManyStarts(Tab t)
+{
+    int good = 0, bad = 0;
+    var notes = new List<string>();
+    for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 60;)
+    {
+        await t.Page.GotoAsync($"{Site}/{Template}");
+        try
+        {
+            await t.Page.WaitForFunctionAsync("() => { const b = window.term?.buffer.active; if (b) for (let i = 0; i < b.length; i++) if (b.getLine(i).translateToString().includes('Click me')) return true; return false; }", null, new() { Timeout = 12000 });
+            good++;
+        }
+        catch (TimeoutException)
+        {
+            bad++;
+            notes.Add($"output {await t.Page.EvaluateAsync<string>("() => JSON.stringify(window.state?.output?.slice(-160)) + ' result ' + window.state?.result")} errors {string.Join(" | ", t.Errors)}");
+        }
+    }
+    t.Check(bad == 0, $"{bad} of {good + bad} starts hung: {string.Join(" ## ", notes)}");
+    t.Note = $"{good} starts";
+}
+
+using var server = Process.Start(new ProcessStartInfo("dotnet", ["run", "-c", "Release", Path.Combine(here, "serve.cs"), "8123"]) { RedirectStandardOutput = true })!;
 int failed = 0;
 try
 {
     while (await server.StandardOutput.ReadLineAsync() is { } line && !line.StartsWith("Ctrl+C")) { }
     using var playwright = await Playwright.CreateAsync();
     await using var browser = await playwright.Chromium.LaunchAsync();
-    var chosen = tests.Where(t => t.Name is "soak" or "stress" ? t.Name == filter : t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase));
+    var chosen = tests.Where(t => t.Name.Split(' ')[0] is "soak" or "pages" or "starts" or "stress" ? t.Name.Split(' ')[0] == filter : t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase));
     await Parallel.ForEachAsync(chosen, new ParallelOptions { MaxDegreeOfParallelism = 3 }, async (test, _) =>
     {
         await using var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1000, Height = 600 } });
@@ -129,13 +199,13 @@ try
         {
             await tab.Page.GotoAsync($"{Site}/{test.Address}");
             await test.Test(tab);
-            Console.WriteLine($"pass  {test.Name}  ({clock.ElapsedMilliseconds} ms)");
+            Console.WriteLine($"pass  {test.Name}  ({clock.ElapsedMilliseconds} ms) {tab.Note}");
         }
         catch (Exception e)
         {
             Interlocked.Increment(ref failed);
             string screen = Regex.Replace(await tab.Screen(), @"(\s*\n)+", "\n");
-            Console.WriteLine($"FAIL  {test.Name}: {e.Message.Split('\n')[0]}\n      result: {await tab.Result() ?? "still running"}\n      errors: {string.Join(" | ", tab.Errors.Take(3))}\n{screen}");
+            Console.WriteLine($"FAIL  {test.Name}: {e.Message.Split('\n')[0]}\n      result: {await tab.Result() ?? "still running"}\n      errors: {string.Join(" | ", tab.Errors.Take(3))}\n      last output: {await tab.Page.EvaluateAsync<string>("() => JSON.stringify(state.output.slice(-200))")}\n{screen}");
         }
         await tab.Page.ScreenshotAsync(new() { Path = Path.Combine(here, "out", "shots", Regex.Replace(test.Name, @"\W+", "-") + ".png") });
     });
@@ -151,6 +221,7 @@ sealed class Tab
     public IPage Page { get; }
     public List<string> Errors { get; } = [];
     public string Output { get; private set; } = "";
+    public string Note { get; set; } = "";
 
     public Tab(IPage page)
     {
@@ -176,6 +247,12 @@ sealed class Tab
     {
         try { await Page.WaitForFunctionAsync(condition, argument, new() { Timeout = 25000 }); }
         catch (TimeoutException) { throw new Exception($"timed out: {what}"); }
+    }
+
+    public async Task ClickCell(int x, int y)
+    {
+        var at = await Page.EvaluateAsync<float[]>("c => { const r = document.querySelector('.xterm-screen').getBoundingClientRect(); return [r.x + (c[0] + .5) * r.width / term.cols, r.y + (c[1] + .5) * r.height / term.rows]; }", new[] { x, y });
+        await Page.Mouse.ClickAsync(at[0], at[1]);
     }
 
     public async Task Click(string word)

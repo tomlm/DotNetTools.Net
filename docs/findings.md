@@ -231,7 +231,21 @@ any origin, so no server of ours is involved. The loader is `Host/ToolPackage.cs
 |---|---|
 | `dotnetsay`, `dotnet-outdated-tool --help`, `dotnet-script --version`, `csharprepl --help` | Work |
 | `csharprepl`, interactively | Starts, but needs the .NET SDK on disk to compile |
-| `consolonia.gallery` 12.1.4.22 | Fails: needs the native `libSkiaSharp` |
+| `consolonia.gallery` 12.1.4.22 | Works, with 16 colors and no mouse until a release has `AnsiConsole` |
+
+### Skia
+
+The host links SkiaSharp 4.159 and HarfBuzzSharp 15 into the multithreaded runtime.
+Avalonia 12 apps bring SkiaSharp 3, which has no build for .NET 11's Emscripten; the
+host's managed copy is found first, so apps get version 4 unchanged. This adds 2.4 MB
+(8.2 to 10.6 MB brotli) and about 2 minutes to a clean host build.
+
+`dotnet run test.cs pages` opens every page of the locally built gallery in three tabs
+at once: no crash. Pages typically open in about 0.25 s; AutoCompleteBox takes about 6 s
+and Calendar about 4.5 s, with three tabs competing.
+
+**Unexplained:** one Consolonia start in roughly 100 hung with no error. It did not
+recur in 39 starts by `test.cs starts` or in four more test runs.
 
 Any link can make the page run any package, so the host must be on an origin of its own.
 
