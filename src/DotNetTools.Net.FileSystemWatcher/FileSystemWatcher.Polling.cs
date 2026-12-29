@@ -48,7 +48,10 @@ public partial class FileSystemWatcher
         }
 
         var before = poll.Entries;
-        var now = poll.Entries = Snapshot();
+        var now = Snapshot();
+        // A file that moved while the snapshot was taken can be missing under both names. Look again.
+        if (before.Keys.Any(name => !now.ContainsKey(name))) now = Snapshot();
+        poll.Entries = now;
         try
         {
             var created = now.Where(e => !before.TryGetValue(e.Key, out var old) || old.IsDirectory != e.Value.IsDirectory).ToList();
