@@ -4,6 +4,7 @@ import { Unicode11Addon } from './xterm/addon-unicode11.mjs';
 import { ClipboardAddon } from './xterm/addon-clipboard.mjs';
 import { ImageAddon } from './xterm/addon-image.mjs';
 import { WebglAddon } from './xterm/addon-webgl.mjs';
+import { addTouch } from './touch.js';
 import { dotnet } from './_framework/dotnet.js';
 
 const element = id => document.getElementById(id);
@@ -51,6 +52,7 @@ for (const [name, value] of Object.entries({
   writingsuggestions: 'false', autocomplete: 'off', spellcheck: 'false',
   'data-gramm': 'false', 'data-gramm_editor': 'false', 'data-enable-grammarly': 'false', 'data-ms-editor': 'false',
 })) term.textarea.setAttribute(name, value);
+addTouch(term, box, element('keyboard'));
 // WebGL draws box-drawing and block characters itself, so they join up whatever the font.
 try {
   const webgl = new WebglAddon();

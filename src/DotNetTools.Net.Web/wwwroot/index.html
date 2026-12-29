@@ -69,6 +69,26 @@
             flex: 1;
             min-height: 0;
             overflow: hidden;
+            touch-action: pinch-zoom; /* touch.js does the rest */
+            -webkit-touch-callout: none;
+        }
+
+        /* shown on touch screens */
+        #keyboard {
+            position: absolute;
+            right: 8px;
+            top: 0;
+            height: 100%;
+            width: 52px;
+            border: 0;
+            background: none;
+            color: inherit;
+            font-size: 22px;
+            line-height: 1;
+        }
+
+        #keyboard[aria-pressed=true] {
+            background: #b4bcc7;
         }
 
         footer {
@@ -78,7 +98,7 @@
 </head>
 <body>
 	<div class="window">
-		<div class="titlebar" id="title">DotNetTools.NET</div>
+		<div class="titlebar"><span id="title">DotNetTools.NET</span><button id="keyboard" type="button" aria-label="Keyboard" aria-pressed="false" hidden>⌨</button></div>
 		<div id="terminal"></div>
 	</div>
 	<footer><span id="status">Loading…</span> &middot; <a href="/">DotNetTools.NET</a> &middot; <a href="https://github.com/tomlm/DotNetTools.Net">Source</a><span id="package" hidden> &middot; <a>Package</a></span></footer>

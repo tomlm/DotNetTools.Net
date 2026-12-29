@@ -140,6 +140,63 @@ public class BrowserTests
             await t.Shows("Click me"); await t.Page.Keyboard.PressAsync("Tab"); await t.Page.Keyboard.PressAsync("Enter"); await t.Shows("Clicked 1 time");
         }),
 
+        // Names that start with Touch get a phone-sized page with a touch screen. The on-screen keyboard itself can't be tested here.
+        ("Touch: taps click, and open the keyboard only for text", TextApp, async t =>
+        {
+            await t.Shows("Text:"); t.Check(!await t.Keyboard(), "starts without the keyboard");
+            await t.Tap("Click me"); await t.Shows("Clicked 1 time"); await Task.Delay(500); t.Check(!await t.Keyboard(), "a button leaves it closed");
+            await t.Tap("Text:", 0, -1); await t.Until("() => term.textarea.inputMode === 'text'", null, "a text box opens the keyboard");
+            await t.Page.Keyboard.TypeAsync("hello"); await t.Shows("Text: hello|");
+            await t.Tap("Click me"); await t.Shows("Clicked 2 time"); await t.Until("() => term.textarea.inputMode === 'none'", null, "a button closes the keyboard");
+        }),
+        ("Touch: a tap in a plain app opens the keyboard", App("Keys"), async t =>
+        {
+            await t.Prints("press a key"); await t.Tap("press"); t.Check(await t.Keyboard(), "open");
+            await t.Page.Keyboard.TypeAsync("x"); await t.Prints("name? ");
+        }),
+        ("Touch: a swipe moves a list with the finger", Gallery, async t =>
+        {
+            await t.Shows("GradientBrush");
+            int from = await t.Row("GradientBrush");
+            await t.Swipe("GradientBrush", 0, -6); await Task.Delay(700);
+            int moved = from - await t.Row("GradientBrush");
+            t.Note = $"the list moved {moved} rows for 6";
+            t.Check(moved is >= 4 and <= 8, t.Note);
+            t.Check(!await t.Keyboard(), "leaves the keyboard closed");
+        }),
+        ("Touch: a swipe scrolls the history", "tool/dotnet-outdated-tool?arg=--help", async t =>
+        {
+            await t.Ends("exit 0"); await Task.Delay(300);
+            const string top = "() => term.buffer.active.viewportY";
+            int from = await t.Page.EvaluateAsync<int>(top);
+            await t.Swipe("--", 0, 5); await Task.Delay(500);
+            int moved = from - await t.Page.EvaluateAsync<int>(top);
+            t.Check(moved is 4 or 5, $"moved {moved} rows for 5");
+        }),
+        ("Touch: long press", Template, async t =>
+        {
+            await t.Shows("Click me"); await t.Page.EvaluateAsync("() => { window.sent = []; term.onData(d => sent.push(d)); }");
+            // SGR mouse reports: 0 is the left button, 2 the right one, 32 more a move; M is down and m is up.
+            async Task<string> Sent() => Regex.Replace(await t.Page.EvaluateAsync<string>("() => sent.splice(0).join('')"), @"\x1b\[<(\d+);[\d;]+([Mm])", "$1$2 ").Trim();
+            await t.Tap("Click me", hold: 700); await Task.Delay(100);
+            string sent = await Sent(); t.Check(sent == "35M 2M 2m", $"right-clicks: {sent}");
+            await t.Swipe("Click me", 4, 3, hold: 700); await Task.Delay(100);
+            sent = await Sent(); t.Check(Regex.IsMatch(sent, "^35M 0M (32M )+0m$"), $"drags: {sent}");
+        }),
+        ("Touch: keyboard button", Template, async t =>
+        {
+            await t.Shows("Click me");
+            // Stands in for the keyboard, which takes away part of the visible page.
+            await t.Page.EvaluateAsync("""
+                () => Object.defineProperty(visualViewport, 'height', { get: () => innerHeight - (term.textarea.inputMode === 'text' && !window.dismissed ? 300 : 0) })
+                """);
+            var button = t.Page.Locator("#keyboard");
+            await button.TapAsync(); t.Check(await t.Keyboard(), "opens");
+            await button.TapAsync(); t.Check(!await t.Keyboard(), "closes");
+            await button.TapAsync(); await t.Page.EvaluateAsync("() => { window.dismissed = true; window.refocused = 0; const f = term.textarea.focus; term.textarea.focus = function (o) { refocused++; f.call(this, o); }; }");
+            await button.TapAsync(); t.Check(await t.Keyboard() && await t.Page.EvaluateAsync<int>("() => refocused") == 1, "opens again after the visitor closed it");
+        }),
+
         ("Tool: dotnetsay", "tool/dotnetsay?arg=hello", async t => { await t.Shows("hello"); await t.Ends("exit 0"); }),
         ("Tool: /tools with args", "tools/dotnetsay?args=this is a test", async t => { await t.Shows("this is a test"); await t.Ends("exit 0"); }),
         ("Tool: pinned version", "tool/dotnetsay.nupkg/2.1.4?arg=pinned", async t => { await t.Shows("pinned"); await t.Ends("exit 0"); }),
@@ -223,7 +280,9 @@ public class BrowserTests
     {
         // Those apps use a local Consolonia build, which build.csx skips when there is none.
         if (test.Address.Contains("/apps/ansi/") && !Directory.Exists(Path.Combine(LocalSite.Artifacts, "apps", "ansi"))) Assert.Ignore("needs a local Consolonia build");
-        await using var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1000, Height = 600 } });
+        await using var context = await browser.NewContextAsync(test.Name.StartsWith("Touch")
+            ? new() { ViewportSize = new() { Width = 390, Height = 700 }, HasTouch = true, IsMobile = true }
+            : new() { ViewportSize = new() { Width = 1000, Height = 600 } });
         var tab = new Tab(await context.NewPageAsync());
         try
         {
@@ -338,15 +397,41 @@ sealed class Tab
 
     public async Task Click(string word)
     {
-        var at = await Page.EvaluateAsync<float[]>("""
-            word => {
-              const b = term.buffer.active, r = document.querySelector('.xterm-screen').getBoundingClientRect();
-              for (let y = 0; y < term.rows; y++) {
-                const x = b.getLine(b.viewportY + y).translateToString().indexOf(word);
-                if (x >= 0) return [r.x + (x + 1.5) * r.width / term.cols, r.y + (y + .5) * r.height / term.rows];
-              }
-            }
-            """, word);
+        var at = await Find(word, 1, 0);
         await Page.Mouse.ClickAsync(at[0], at[1]);
     }
+
+    public Task<bool> Keyboard() => Page.EvaluateAsync<bool>("() => term.textarea.inputMode === 'text' && document.activeElement === term.textarea");
+    public async Task<int> Row(string word) => (await Screen()).Split('\n').ToList().FindIndex(l => l.Contains(word));
+
+    public Task Tap(string word, int right = 1, int down = 0, int hold = 80) => Touch(word, right, down, 0, 0, hold);
+    /// <summary>Moves a finger that starts on a word, by a number of cells, and rests before lifting it.</summary>
+    public Task Swipe(string word, int right, int down, int hold = 0) => Touch(word, 1, 0, right, down, hold);
+
+    async Task Touch(string word, int x, int y, int right, int down, int hold)
+    {
+        var from = await Find(word, x, y); var to = await Find(word, x + right, y + down);
+        var devtools = await Page.Context.NewCDPSessionAsync(Page);
+        Task Send(string type, params object[] points) => devtools.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
+        object At(float part) => new { x = from[0] + (to[0] - from[0]) * part, y = from[1] + (to[1] - from[1]) * part };
+        await Send("touchStart", At(0));
+        await Task.Delay(hold);
+        if (right != 0 || down != 0)
+        {
+            for (int i = 1; i <= 10; i++) { await Send("touchMove", At(i / 10f)); await Task.Delay(16); }
+            await Task.Delay(200); // no coasting
+        }
+        await Send("touchEnd");
+    }
+
+    async Task<float[]> Find(string word, int right, int down) => await Page.EvaluateAsync<float[]?>("""
+        ([word, right, down]) => {
+          const b = term.buffer.active, r = document.querySelector('.xterm-screen').getBoundingClientRect();
+          for (let y = 0; y < term.rows; y++) {
+            const x = b.getLine(b.viewportY + y).translateToString().indexOf(word);
+            if (x >= 0) return [r.x + (x + right + .5) * r.width / term.cols, r.y + (y + down + .5) * r.height / term.rows];
+          }
+          return null;
+        }
+        """, new object[] { word, right, down }) ?? throw new Exception($"not on the screen: {word}");
 }
