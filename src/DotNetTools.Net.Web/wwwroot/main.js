@@ -52,7 +52,27 @@ try {
   console.warn('WebGL renderer unavailable, using the DOM renderer', e);
 }
 
+// With display scaling or browser zoom a cell can be, say, 8.67 pixels wide. Apps are told whole pixels, so their images
+// would not fill their cells. This takes the font size that needs the least padding to make cells whole.
+let scale = 0;
+function wholeCells() {
+  if (scale === devicePixelRatio) return;
+  scale = devicePixelRatio;
+  const padding = size => {
+    const error = i => Math.abs((size + i) / scale - Math.round((size + i) / scale));
+    return [0, 1, 2, 3, 4, 5, 6].reduce((best, i) => error(i) < error(best) - 0.001 ? i : best);
+  };
+  const measure = fontSize => {
+    Object.assign(term.options, { fontSize, letterSpacing: 0, lineHeight: 1 });
+    const screen = box.querySelector('.xterm-screen').getBoundingClientRect();
+    const width = Math.round(screen.width / term.cols * scale), height = Math.round(screen.height / term.rows * scale);
+    return { fontSize, letterSpacing: padding(width), lineHeight: (height + padding(height) + 0.01) / height };
+  };
+  Object.assign(term.options, [15, 14, 16].map(measure).reduce((best, m) => m.letterSpacing < best.letterSpacing ? m : best));
+}
+
 function fit() {
+  wholeCells();
   const area = box.getBoundingClientRect(), screen = box.querySelector('.xterm-screen').getBoundingClientRect();
   const cols = Math.floor(area.width / (screen.width / term.cols)), rows = Math.floor(area.height / (screen.height / term.rows));
   if (cols > 1 && rows > 0 && (cols !== term.cols || rows !== term.rows)) term.resize(cols, rows);
@@ -75,6 +95,8 @@ try {
     },
   });
   const { Runner } = await runtime.getAssemblyExports('DotNetTools.Net.Web');
+  // ?os=browser leaves .NET's own answer, for testing what apps do on a system they don't know.
+  if (new URLSearchParams(location.search).get('os') !== 'browser') await Runner.SayWindows();
   const { TerminalInput } = (await runtime.getAssemblyExports('System.Console')).System.ConsolePal;
   await TerminalInput.OnResize(term.cols, term.rows);
   term.onResize(({ cols, rows }) => TerminalInput.OnResize(cols, rows));

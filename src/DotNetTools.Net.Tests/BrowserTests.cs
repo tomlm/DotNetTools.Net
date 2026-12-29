@@ -8,7 +8,7 @@ using Microsoft.Playwright;
 
 namespace DotNetTools.Net.Tests;
 
-/// <summary>Runs the built site in Chromium. Build it first with src/build.ps1.</summary>
+/// <summary>Runs the built site in Chromium. Build it first with src/build.csx.</summary>
 [Parallelizable(ParallelScope.All)]
 public class BrowserTests
 {
@@ -73,9 +73,35 @@ public class BrowserTests
             await t.Page.Keyboard.PressAsync("Backspace"); await t.Shows(" don|");
             // The start of a terminal string that never ends must not swallow typing for good.
             await t.Page.EvaluateAsync("() => term.input('\\x1b]a')"); await Task.Delay(1500);
+            await t.Page.Keyboard.TypeAsync("Z"); await t.Shows(" donaZ|"); // Alt+], a, Z
+        }),
+        // The driver that Consolonia probes for on a system it doesn't know.
+        ("AnsiConsole: mouse, color, Ctrl+C and exit", Template + "&os=browser", async t =>
+        {
+            await t.Shows("Click me");
+            t.Check(await t.Page.EvaluateAsync<bool>("() => !!term.buffer.active.getLine(term.buffer.active.viewportY + term.rows - 1).getCell(0).isBgRGB()"), "24-bit color");
+            await t.Click("Click me"); await t.Shows("Clicked 1 time");
+            await t.Click("Click me"); await t.Shows("Clicked 2 time");
+            await t.Page.Keyboard.PressAsync("Tab"); await t.Page.Keyboard.PressAsync("Shift+Tab"); await t.Page.Keyboard.PressAsync("Enter");
+            await t.Shows("Clicked 3 time");
+            await t.Page.Keyboard.PressAsync("Control+c"); await Task.Delay(500);
+            t.Check(await t.Result() is null, "still runs after Ctrl+C");
+            await t.Click("Exit"); await t.Ends("exit 0");
+        }),
+        ("AnsiConsole: typing and paste", TextApp + "&os=browser", async t =>
+        {
+            await t.Shows("Text:"); await t.Page.Keyboard.PressAsync("Tab"); await Task.Delay(300);
+            await t.Page.Keyboard.TypeAsync("hello"); await t.Shows("Text: hello|");
+            await t.Page.Keyboard.PressAsync("Escape"); await Task.Delay(200);
+            await t.Page.Keyboard.PressAsync("ArrowLeft"); await t.Page.Keyboard.TypeAsync("X"); await t.Shows("Text: hellXo|");
+            await t.Page.Keyboard.PressAsync("End"); await t.Page.EvaluateAsync("() => term.paste(' pasted é 😀 done')"); await t.Shows(" done|");
+            t.Check((await t.Screen()).Contains("hellXo pasted é 😀"), "pasted text");
+            await t.Page.Keyboard.PressAsync("Backspace"); await t.Shows(" don|");
+            // The start of a terminal string that never ends must not swallow typing for good.
+            await t.Page.EvaluateAsync("() => term.input('\\x1b]a')"); await Task.Delay(1500);
             await t.Page.Keyboard.TypeAsync("Z"); await t.Shows(" donZ|");
         }),
-        ("Consolonia when nothing answers the ANSI probe", Template, async t =>
+        ("AnsiConsole: when nothing answers the ANSI probe", Template + "&os=browser", async t =>
         {
             await t.Page.EvaluateAsync("() => { term.parser.registerCsiHandler({ final: 'c' }, () => true); }");
             await t.Shows("Click me");
@@ -128,6 +154,9 @@ public class BrowserTests
             await t.Shows("Welcome to Consolonia!");
             for (int i = 0; i < 3; i++) await t.Page.Keyboard.PressAsync("ArrowDown");
             await t.Shows("CalendarPicker");
+            t.Check(await t.Page.EvaluateAsync<bool>("() => !!term.buffer.active.getLine(5).getCell(5).isBgRGB()"), "24-bit color");
+            await t.ClickCell(4, 1); await t.Shows("Default Button"); // the first item, Welcome
+            await t.ClickCell(4, 4); await t.Until("() => !state.output.endsWith('x') && [...Array(term.rows).keys()].every(y => !term.buffer.active.getLine(term.buffer.active.viewportY + y).translateToString().includes('Default Button'))", null, "the click opens another page");
             await Task.Delay(1500);
             t.Check(await t.Result() is null, "still runs");
         }),
@@ -189,7 +218,7 @@ public class BrowserTests
 
     static async Task Run((string Name, string Address, Func<Tab, Task> Test) test)
     {
-        // Those apps use a local Consolonia build, which build.ps1 skips when there is none.
+        // Those apps use a local Consolonia build, which build.csx skips when there is none.
         if (test.Address.Contains("/apps/ansi/") && !Directory.Exists(Path.Combine(LocalSite.Artifacts, "apps", "ansi"))) Assert.Ignore("needs a local Consolonia build");
         await using var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1000, Height = 600 } });
         var tab = new Tab(await context.NewPageAsync());

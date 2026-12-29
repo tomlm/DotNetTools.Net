@@ -20,7 +20,7 @@ The website: static files that load .NET in the browser, fetch a console app and
 The project file also makes these substitutions:
 
 - **`System.Console` and `FileSystemWatcher`** are replaced by our [ConsolePal](../DotNetTools.Net.ConsolePal) and [FileSystemWatcher](../DotNetTools.Net.FileSystemWatcher).
-- **Windows console functions** (`kernel32`, `user32`) come from ConsolePal. For an app that brings its own driver for them, `Environment.OSVersion` says Windows.
+- **Windows console functions** (`kernel32`, `user32`) come from ConsolePal. Every app is told that it runs on Windows, in Windows Terminal: see `SayWindows` in `Program.cs`. `?os=browser` in the address turns that off, for testing.
 - **SkiaSharp and HarfBuzzSharp** are linked in, and used instead of the copies apps bring.
 
 ## Hosting
@@ -34,4 +34,4 @@ Any static host will do if it can:
 
 ## Building
 
-Use `../build.ps1 -SiteOnly`, which publishes to `artifacts/site`. It starts clean each time, because an incremental publish can keep an old `System.Console`.
+Use `dotnet script ../build.csx -- --site-only`, which publishes to `artifacts/site`. It starts clean each time, because an incremental publish can keep an old `System.Console`.

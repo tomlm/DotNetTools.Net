@@ -82,6 +82,20 @@ internal static partial class ConsolePal
         }
     }
 
+    /// <summary>Waits up to timeoutMs for input, or for anything else that wakes the readers.</summary>
+    internal static bool WaitForInput(int timeoutMs)
+    {
+        lock (s_input) { if (s_input.Count == 0) Fill(timeoutMs); return s_input.Count > 0; }
+    }
+
+    internal static void WakeReaders() { lock (s_input) Monitor.PulseAll(s_input); }
+
+    /// <summary>Everything that has arrived, undecoded.</summary>
+    internal static string TakeAll()
+    {
+        lock (s_input) { string text = new([.. s_input]); s_input.Clear(); return text; }
+    }
+
     public static ConsoleKeyInfo ReadKey(bool intercept)
     {
         ConsoleKeyInfo key;

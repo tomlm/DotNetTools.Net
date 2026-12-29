@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <!-- Keeps bin and obj out of the project folders. build.ps1 gives each parallel job its own. -->
+    <!-- Keeps bin and obj out of the project folders. build.csx gives each parallel job its own. -->
     <ArtifactsPath>$(MSBuildThisFileDirectory)../artifacts/build</ArtifactsPath>
   </PropertyGroup>
 </Project>

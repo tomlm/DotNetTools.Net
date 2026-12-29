@@ -231,28 +231,39 @@ any origin, so no server of ours is involved. The loader is `Host/ToolPackage.cs
 |---|---|
 | `dotnetsay`, `dotnet-outdated-tool --help`, `dotnet-script --version`, `csharprepl --help` | Work |
 | `csharprepl`, interactively | Starts, but needs the .NET SDK on disk to compile |
-| `consolonia.gallery` 12.1.4.22 | Works, with 16 colors and no mouse until a release has `AnsiConsole` |
+| `consolonia.gallery` 12.1.4.22 | Works, with mouse, 24-bit color and images, on its Windows driver |
 
-### Terminal.Gui and the Windows console
+### Every app is told that it is on Windows
 
-Terminal.Gui 1 (`notepad.tui`, for example) works because the page tells it that it runs on Windows:
+Console libraries know two systems. On Unix they need `libc` or ncurses. On Windows they turn on ANSI and call a
+few dozen `kernel32` and `user32` functions, which `Win32.cs` in ConsolePal supplies in C#, on xterm.js. `SayWindows`
+in `Program.cs` therefore changes these answers. No app's code is changed.
 
-- `Win32.cs` in ConsolePal supplies the `kernel32` and `user32` functions its Windows driver calls,
-  in C#, on xterm.js. Blocks of cells become ANSI text; keys and mouse reports become input records.
-- `Environment.OSVersion` says Windows, by setting a private field, and only for apps with an
-  assembly that imports `CreateConsoleScreenBuffer`. Nothing in the app is changed.
+- `Environment.OSVersion`: sets a private field.
+- `OperatingSystem.IsWindows()`: compiled into the core library as `false`. The method's entry in the library's
+  metadata, in memory, is pointed at the body of `IsBrowser()`, which returns `true`.
+- `RuntimeInformation.IsOSPlatform`: compares with the text `BROWSER`, which is overwritten with `WINDOWS`.
+- `WT_SESSION` is set and the console window has Windows Terminal's class name, so apps choose ANSI output.
 
-Tested with `notepad.tui` only: typing, menus, mouse, resizing, copy and paste inside the app, and
-quitting. A key takes 50 to 110 ms; why that varies is not known. Not tested: copying to the real
-clipboard, wide characters, and Terminal.Gui 2.
+This must happen before anything else runs. The runtime keeps using a method that it has already compiled: when the
+change came after the download, some callers still got `false`. It relies on how .NET 11.0.1 stores these, so check it with
+each runtime update; the tests for Consolonia and `notepad.tui` fail if it breaks.
 
-Without this, Terminal.Gui takes the browser for Unix and needs `libc`, ncurses and `bash`. Its
-driver on `System.Console` is no way out: in 1.17 to 1.19, `NetMainLoop.NetInputHandler` calls
-`Peek` on a queue the main thread may just have emptied, and here all input stopped within about
-20 keys.
+| App | Result |
+|---|---|
+| `consolonia.gallery` 12.1.4.22 | Mouse, 24-bit color, resizing and images |
+| `notepad.tui` (Terminal.Gui 1) | Typing, menus, mouse, copy and paste inside the app |
+| `editdotnet` 12.1.4.306 | Fails: Avalonia's developer tools call `Process.GetCurrentProcess()` |
+| `lazydotide` 0.1.5 (SharpConsoleUI) | Black screen. It gets past its shell pane, for which `Win32.cs` has a program that only prints a message, and then never draws. Cause unknown |
 
-This does not reach apps that ask `OperatingSystem.IsWindows()`, such as `lazydotide` and
-Consolonia. That answer is compiled into .NET's core library.
+Consolonia now uses its Windows driver here. `?os=browser` in the address leaves .NET's own answers, and the tests
+for Consolonia's `AnsiConsole` and its fallback use that.
+
+### Images and display scaling
+
+With display scaling a cell could be 8.67 pixels wide. Apps are told whole pixels, so their images came out too narrow and left
+debris. `wholeCells` in `main.js` picks a font size and padding that make cells whole. Checked in Chrome at 125% and 150%.
+Playwright's `DeviceScaleFactor` draws WebGL text at the wrong size; use `--force-device-scale-factor` to test this.
 
 ### Replacing more of .NET
 
@@ -316,7 +327,7 @@ Any link can make the page run any package, so the host must be on an origin of 
 The single-threaded host, the first spike console (`FakeConsole`) and their Node tests
 produced the single-threaded results above and have been removed.
 
-In `src`: `pwsh build.ps1` (about 2 minutes) publishes the site to `artifacts/site` and the
+In `src`: `dotnet script build.csx` (about 2 minutes) publishes the site to `artifacts/site` and the
 test apps to `artifacts/apps`; `-SiteOnly` builds just the site. It uses the Consolonia repo
 next to this one if there is one, and tests that need it are skipped otherwise. Then:
 

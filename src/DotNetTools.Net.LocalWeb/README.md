@@ -4,11 +4,11 @@ Runs the website on your own machine. It is not part of the published site.
 
 ```powershell
 cd src
-./build.ps1 -SiteOnly                               # after changing the site or our .NET libraries
+dotnet script build.csx -- --site-only                               # after changing the site or our .NET libraries
 dotnet run --project DotNetTools.Net.LocalWeb       # add -- 9000 for another port than 8080
 ```
 
-It prints addresses to try. In Visual Studio, make it the startup project and press F5. That doesn't rebuild the site, so run `build.ps1` first.
+It prints addresses to try. In Visual Studio, make it the startup project and press F5. That doesn't rebuild the site, so run `build.csx` first.
 
 ## What it does
 

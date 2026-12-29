@@ -43,7 +43,7 @@ You need the .NET 11 SDK, PowerShell 7, and the WebAssembly tools: `dotnet workl
 
 ```powershell
 cd src
-./build.ps1 -SiteOnly
+dotnet script build.csx -- --site-only
 dotnet run --project DotNetTools.Net.LocalWeb
 ```
 

@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Metadata;
-using System.Reflection.PortableExecutable;
+using System.Reflection.Metadata.Ecma335;
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Loader;
 using System.Text;
@@ -103,7 +104,13 @@ static partial class Runner
         AssemblyLoadContext.Default.Resolving += (context, name) =>
             app.Assemblies.TryGetValue(name.Name!, out var image) ? context.LoadFromStream(new MemoryStream(image)) : null;
         foreach (var (path, data) in app.Files) WriteFile(path, data);
-        if (app.Assemblies.Values.Append(app.Main).Any(UsesWindowsScreenBuffer)) SayWindows();
+        // Windows ignores case and a missing .dll in library names. Win32.cs in DotNetTools.Net.ConsolePal supplies these two.
+        AssemblyLoadContext.Default.ResolvingUnmanagedDll += (_, name) => Path.GetFileNameWithoutExtension(name).ToLowerInvariant() switch
+        {
+            "kernel32" when name != "kernel32.dll" => NativeLibrary.Load("kernel32.dll"),
+            "user32" when name != "user32.dll" => NativeLibrary.Load("user32.dll"),
+            _ => 0,
+        };
 
         var assembly = AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(app.Main));
         var entry = assembly.EntryPoint ?? throw new AppLoadException("The app has no entry point.");
@@ -119,21 +126,30 @@ static partial class Runner
     }
 
     /// <summary>
-    /// An app that brings its own driver for the Windows console, which Win32.cs in DotNetTools.Net.ConsolePal can serve.
-    /// Its other choice is usually native curses, which can't run here.
+    /// Tells every app that it is on Windows. Console libraries know two systems, Windows and Unix. On Unix they need native
+    /// libraries such as libc and curses; what they need on Windows is in Win32.cs in DotNetTools.Net.ConsolePal.
+    /// The page calls this before anything else, because the runtime keeps using a method that it has already compiled.
     /// </summary>
-    static bool UsesWindowsScreenBuffer(byte[] assembly)
+    [JSExport]
+    internal static unsafe Task SayWindows()
     {
-        using var pe = new PEReader(new MemoryStream(assembly));
-        if (!pe.HasMetadata) return false;
-        var reader = pe.GetMetadataReader();
-        return reader.TypeDefinitions.SelectMany(t => reader.GetTypeDefinition(t).GetMethods())
-            .Select(m => reader.GetMethodDefinition(m).GetImport())
-            .Any(i => !i.Name.IsNil && reader.StringComparer.Equals(i.Name, "CreateConsoleScreenBuffer"));
-    }
+        typeof(Environment).GetField("s_osVersion", BindingFlags.NonPublic | BindingFlags.Static)!
+            .SetValue(null, new OperatingSystem(PlatformID.Win32NT, new Version(10, 0, 19045)));
+        Environment.SetEnvironmentVariable("WT_SESSION", Guid.NewGuid().ToString()); // Windows Terminal, so apps know they can use ANSI
 
-    static void SayWindows() => typeof(Environment).GetField("s_osVersion", BindingFlags.NonPublic | BindingFlags.Static)!
-        .SetValue(null, new OperatingSystem(PlatformID.Win32NT, new Version(10, 0, 19045)));
+        // OperatingSystem and RuntimeInformation have their answers compiled in, so this changes the core library in memory:
+        // IsWindows gets the body of IsBrowser, which returns true, and IsOSPlatform's own name goes from BROWSER to WINDOWS.
+        typeof(object).Assembly.TryGetRawMetadata(out byte* metadata, out int length);
+        var reader = new MetadataReader(metadata, length);
+        int* Body(string method) => (int*)(metadata + reader.GetTableMetadataOffset(TableIndex.MethodDef)
+            + ((typeof(OperatingSystem).GetMethod(method, Type.EmptyTypes)!.MetadataToken & 0xFFFFFF) - 1) * reader.GetTableRowSize(TableIndex.MethodDef));
+        byte[] name = [15, .. Encoding.Unicode.GetBytes("BROWSER"), 0]; // as the metadata stores it, with its length first
+        int at = new ReadOnlySpan<byte>(metadata, length).IndexOf(name);
+        if (at < 0) throw new InvalidOperationException("The core library has no platform name to change.");
+        *Body(nameof(OperatingSystem.IsWindows)) = *Body(nameof(OperatingSystem.IsBrowser));
+        Encoding.Unicode.GetBytes("WINDOWS").CopyTo(new Span<byte>(metadata + at + 1, 14));
+        return Task.CompletedTask;
+    }
 
     static void WriteFile(string path, byte[] data)
     {

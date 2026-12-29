@@ -4,7 +4,7 @@ Runs real console apps on the site in Chromium, with NUnit and Playwright, and c
 
 ```powershell
 cd src
-./build.ps1                                 # the site and the test apps
+dotnet script build.csx                    # the site and the test apps
 dotnet test DotNetTools.Net.Tests
 ```
 

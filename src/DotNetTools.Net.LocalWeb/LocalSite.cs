@@ -3,7 +3,7 @@ using Microsoft.Extensions.FileProviders;
 
 namespace DotNetTools.Net.LocalWeb;
 
-/// <summary>Serves artifacts/site, with artifacts/apps under /apps. src/build.ps1 fills both.</summary>
+/// <summary>Serves artifacts/site, with artifacts/apps under /apps. src/build.csx fills both.</summary>
 public static class LocalSite
 {
     public static string Artifacts { get; } = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(SourcePath())!, "../../artifacts"));
@@ -11,7 +11,7 @@ public static class LocalSite
     public static async Task<WebApplication> StartAsync(string port)
     {
         string site = Path.Combine(Artifacts, "site", "wwwroot"), apps = Path.Combine(Artifacts, "apps");
-        if (!Directory.Exists(site)) throw new DirectoryNotFoundException($"{site} does not exist. Run src/build.ps1 first.");
+        if (!Directory.Exists(site)) throw new DirectoryNotFoundException($"{site} does not exist. Run: dotnet script src/build.csx.");
         Directory.CreateDirectory(apps);
 
         var builder = WebApplication.CreateBuilder();

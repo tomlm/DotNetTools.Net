@@ -21,8 +21,10 @@ jobs:
           # Its runtime must match UpstreamTag in RuntimeLibrary.targets.
           dotnet-version: 11.0.100
       - run: dotnet workload install wasm-tools
-      - run: ./src/build.ps1
-        shell: pwsh
+      - run: dotnet tool install -g dotnet-script --version 2.0.1
+      - run: dotnet script src/build.csx
+        env:
+          DOTNET_ROLL_FORWARD: Major # only the .NET 11 runtime is installed
       # Tests that need a local Consolonia build are skipped here.
       - run: dotnet test src/DotNetTools.Net.Tests -c Release
       - uses: Azure/static-web-apps-deploy@v1

@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
 namespace System;
 
@@ -14,7 +16,7 @@ internal static unsafe partial class Win32
 {
     const string Kernel = "kernel32.dll", User = "user32.dll";
     const int ScreenHandle = 4;
-    const uint ProcessedInput = 1, MouseInput = 0x10;
+    const uint ProcessedInput = 1, MouseInput = 0x10, VirtualTerminalInput = 0x200;
 
     struct Coord { public short X, Y; }
     struct SmallRect { public short Left, Top, Right, Bottom; }
@@ -43,8 +45,110 @@ internal static unsafe partial class Win32
     [DllImport(Kernel)] static extern int GetStdHandle(int id);
     [UnmanagedCallersOnly(EntryPoint = nameof(GetStdHandle))] static int GetStdHandleImpl(int id) => id is >= -12 and <= -10 ? -9 - id : -1;
 
+    [DllImport(Kernel)] static extern int SetStdHandle(int id, int handle);
+    [UnmanagedCallersOnly(EntryPoint = nameof(SetStdHandle))] static int SetStdHandleImpl(int id, int handle) => 1;
+
+    // Everything is UTF-8 or UTF-16 here.
+    [DllImport(Kernel)] static extern int SetConsoleCP(uint codePage);
+    [UnmanagedCallersOnly(EntryPoint = nameof(SetConsoleCP))] static int SetConsoleCPImpl(uint codePage) => 1;
+    [DllImport(Kernel)] static extern int SetConsoleOutputCP(uint codePage);
+    [UnmanagedCallersOnly(EntryPoint = nameof(SetConsoleOutputCP))] static int SetConsoleOutputCPImpl(uint codePage) => 1;
+
+    // The window that Windows Terminal gives its apps. Its class name is how they know that the terminal understands ANSI.
+    [DllImport(Kernel)] static extern nint GetConsoleWindow();
+    [UnmanagedCallersOnly(EntryPoint = nameof(GetConsoleWindow))] static nint GetConsoleWindowImpl() => 1;
+    [DllImport(User)] static extern int GetClassName(nint window, char* name, int length);
+    [UnmanagedCallersOnly(EntryPoint = nameof(GetClassName))]
+    static int GetClassNameImpl(nint window, char* name, int length)
+    {
+        const string ClassName = "PseudoConsoleWindow";
+        if (window != 1 || length <= ClassName.Length) return 0;
+        ClassName.CopyTo(new Span<char>(name, length));
+        name[ClassName.Length] = '\0';
+        return ClassName.Length;
+    }
+
     [DllImport(Kernel)] static extern int CloseHandle(int handle);
     [UnmanagedCallersOnly(EntryPoint = nameof(CloseHandle))] static int CloseHandleImpl(int handle) => 1;
+
+    [DllImport(Kernel)] static extern uint GetLastError();
+    [UnmanagedCallersOnly(EntryPoint = nameof(GetLastError))] static uint GetLastErrorImpl() => 0;
+
+    // Only used for CONIN$ and CONOUT$ when the standard handles are redirected.
+    [DllImport(Kernel)] static extern int CreateFileW(char* name, uint access, uint share, int security, uint disposition, uint flags, int template);
+    [UnmanagedCallersOnly(EntryPoint = nameof(CreateFileW))]
+    static int CreateFileWImpl(char* name, uint access, uint share, int security, uint disposition, uint flags, int template) => -1;
+
+    // --- a shell in a pane: a program that says there is none, and ends
+
+    const int ProcessHandle = 1001, ThreadHandle = 1002, PseudoConsole = 1003;
+    static int s_paneOutput;
+
+    [DllImport(Kernel)] static extern int CreatePipe(int* read, int* write, void* security, uint size);
+    [UnmanagedCallersOnly(EntryPoint = nameof(CreatePipe))]
+    static int CreatePipeImpl(int* read, int* write, void* security, uint size)
+    {
+        // The browser has no pipes. A file does here, because everything is written before anyone reads.
+        try
+        {
+            string path = Path.GetTempFileName();
+            *write = TakeHandle(File.OpenHandle(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite));
+            *read = TakeHandle(File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            return 1;
+        }
+        catch (IOException) { return 0; }
+    }
+
+    // The caller closes it.
+    static int TakeHandle(SafeFileHandle file)
+    {
+        int handle = (int)file.DangerousGetHandle();
+        file.SetHandleAsInvalid();
+        return handle;
+    }
+
+    [DllImport(Kernel)] static extern int CreatePseudoConsole(Coord* size, int input, int output, uint flags, int* console);
+    [UnmanagedCallersOnly(EntryPoint = nameof(CreatePseudoConsole))]
+    static int CreatePseudoConsoleImpl(Coord* size, int input, int output, uint flags, int* console)
+    {
+        s_paneOutput = output;
+        *console = PseudoConsole;
+        return 0;
+    }
+    [DllImport(Kernel)] static extern int ResizePseudoConsole(int console, Coord* size);
+    [UnmanagedCallersOnly(EntryPoint = nameof(ResizePseudoConsole))] static int ResizePseudoConsoleImpl(int console, Coord* size) => 0;
+    [DllImport(Kernel)] static extern void ClosePseudoConsole(int console);
+    [UnmanagedCallersOnly(EntryPoint = nameof(ClosePseudoConsole))] static void ClosePseudoConsoleImpl(int console) { }
+
+    [DllImport(Kernel)] static extern int InitializeProcThreadAttributeList(int list, int count, int flags, int* size);
+    [UnmanagedCallersOnly(EntryPoint = nameof(InitializeProcThreadAttributeList))]
+    static int InitializeProcThreadAttributeListImpl(int list, int count, int flags, int* size) { *size = 64; return list != 0 ? 1 : 0; }
+    [DllImport(Kernel)] static extern int UpdateProcThreadAttribute(int list, uint flags, int attribute, int value, int size, int previous, int returned);
+    [UnmanagedCallersOnly(EntryPoint = nameof(UpdateProcThreadAttribute))]
+    static int UpdateProcThreadAttributeImpl(int list, uint flags, int attribute, int value, int size, int previous, int returned) => 1;
+    [DllImport(Kernel)] static extern int DeleteProcThreadAttributeList(int list);
+    [UnmanagedCallersOnly(EntryPoint = nameof(DeleteProcThreadAttributeList))] static int DeleteProcThreadAttributeListImpl(int list) => 1;
+
+    // Only for a pane. Without one the caller learns that the program can't start.
+    [DllImport(Kernel)] static extern int CreateProcess(char* app, char* command, int process, int thread, int inherit, uint flags, int environment, char* folder, int startup, int* result);
+    [UnmanagedCallersOnly(EntryPoint = nameof(CreateProcess))]
+    static int CreateProcessImpl(char* app, char* command, int process, int thread, int inherit, uint flags, int environment, char* folder, int startup, int* result)
+    {
+        if (s_paneOutput == 0) return 0;
+        ReadOnlySpan<byte> text = "Other programs, such as a shell, can't run in a browser.\r\n"u8;
+        using (var file = new SafeFileHandle(s_paneOutput, ownsHandle: false)) RandomAccess.Write(file, text, 0);
+        s_paneOutput = 0;
+        (result[0], result[1], result[2], result[3]) = (ProcessHandle, ThreadHandle, 2, 2);
+        return 1;
+    }
+    [DllImport(Kernel)] static extern int GetExitCodeProcess(int process, uint* code);
+    [UnmanagedCallersOnly(EntryPoint = nameof(GetExitCodeProcess))] static int GetExitCodeProcessImpl(int process, uint* code) { *code = 1; return 1; }
+    [DllImport(Kernel)] static extern int TerminateProcess(int process, uint code);
+    [UnmanagedCallersOnly(EntryPoint = nameof(TerminateProcess))] static int TerminateProcessImpl(int process, uint code) => 1;
+
+    // How the Vanara library asks whether this is 64-bit Windows. It isn't.
+    [DllImport(Kernel)] static extern uint GetSystemWow64Directory(char* buffer, uint size);
+    [UnmanagedCallersOnly(EntryPoint = nameof(GetSystemWow64Directory))] static uint GetSystemWow64DirectoryImpl(char* buffer, uint size) => 0;
 
     [DllImport(Kernel)] static extern int GetConsoleMode(int handle, uint* mode);
     [UnmanagedCallersOnly(EntryPoint = nameof(GetConsoleMode))]
@@ -184,6 +288,7 @@ internal static unsafe partial class Win32
 
     static readonly Queue<InputRecord> s_records = [];
     static int s_buttons;
+    static (int Width, int Height) s_size;
     static (long Time, int Button, int X, int Y) s_lastPress;
 
     [GeneratedRegex(@"^\e\[<(\d+);(\d+);(\d+)([Mm])")]
@@ -209,19 +314,83 @@ internal static unsafe partial class Win32
     [UnmanagedCallersOnly(EntryPoint = nameof(ReadConsoleInputW))]
     static int ReadConsoleInputWImpl(int handle, InputRecord* records, int length, int* read)
     {
-        lock (s_records)
+        while (true)
         {
-            while (s_records.Count == 0) Decode();
-            int n = 0;
-            while (n < length && s_records.TryDequeue(out records[n])) n++;
-            *read = n;
+            lock (s_records)
+            {
+                CheckSize();
+                if (s_records.Count == 0 && ConsolePal.KeyAvailable) Decode();
+                if (s_records.Count > 0)
+                {
+                    int n = 0;
+                    while (n < length && s_records.TryDequeue(out records[n])) n++;
+                    *read = n;
+                    return 1;
+                }
+            }
+            // Not while holding the lock: WriteConsoleInput may be what ends the wait.
+            ConsolePal.WaitForInput(250);
         }
+    }
+
+    // The same function for apps that leave the W to the runtime, which does not add it here.
+    [DllImport(Kernel)] static extern int ReadConsoleInput(int handle, InputRecord* records, int length, int* read);
+    [UnmanagedCallersOnly(EntryPoint = nameof(ReadConsoleInput))]
+    static int ReadConsoleInputImpl(int handle, InputRecord* records, int length, int* read) =>
+        ((delegate* unmanaged<int, InputRecord*, int, int*, int>)&ReadConsoleInputWImpl)(handle, records, length, read);
+
+    [DllImport(Kernel)] static extern int WriteConsoleInputW(int handle, InputRecord* records, int length, int* written);
+    [UnmanagedCallersOnly(EntryPoint = nameof(WriteConsoleInputW))]
+    static int WriteConsoleInputWImpl(int handle, InputRecord* records, int length, int* written)
+    {
+        lock (s_records) for (int i = 0; i < length; i++) s_records.Enqueue(records[i]);
+        *written = length;
+        ConsolePal.WakeReaders();
         return 1;
     }
+
+    [DllImport(Kernel)] static extern uint WaitForSingleObject(int handle, uint timeoutMs);
+    [UnmanagedCallersOnly(EntryPoint = nameof(WaitForSingleObject))]
+    static uint WaitForSingleObjectImpl(int handle, uint timeoutMs)
+    {
+        const uint Timeout = 0x102;
+        if (handle != 1) return 0;
+        long end = timeoutMs == uint.MaxValue ? long.MaxValue : Environment.TickCount64 + timeoutMs;
+        while (true)
+        {
+            lock (s_records) { CheckSize(); if (s_records.Count > 0) return 0; }
+            long left = end - Environment.TickCount64;
+            if (ConsolePal.WaitForInput((int)Math.Clamp(left, 0, 250))) return 0;
+            if (left <= 0) return Timeout;
+        }
+    }
+
+    static void CheckSize()
+    {
+        var size = (Console.WindowWidth, Console.WindowHeight);
+        if (size == s_size) return;
+        bool first = s_size == default;
+        s_size = size;
+        if (!first)
+            s_records.Enqueue(new InputRecord { Type = 4, Mouse = new Coord { X = (short)size.WindowWidth, Y = (short)size.WindowHeight } });
+    }
+
+    // Fails, so that apps read keys through System.Console instead.
+    [DllImport(Kernel)] static extern int PeekConsoleInputW(int handle, InputRecord* records, int length, int* read);
+    [UnmanagedCallersOnly(EntryPoint = nameof(PeekConsoleInputW))]
+    static int PeekConsoleInputWImpl(int handle, InputRecord* records, int length, int* read) { *read = 0; return 0; }
 
     /// <summary>Turns the next key or mouse report into records, waiting for one if need be.</summary>
     static void Decode()
     {
+        if ((s_inputMode & VirtualTerminalInput) != 0)
+        {
+            // The app decodes sequences itself, and takes an escape that ends a read for the Esc key.
+            string text = ConsolePal.TakeAll();
+            if (text == "\e" && ConsolePal.WaitForInput(20)) text += ConsolePal.TakeAll();
+            foreach (char c in text) s_records.Enqueue(new InputRecord { Type = 1, KeyDown = 1, Repeat = 1, Char = c });
+            return;
+        }
         if (ConsolePal.TakeInput(MouseReport, "\e[<") is { } m)
         {
             int Part(int i) => int.Parse(m.Groups[i].ValueSpan);
@@ -268,6 +437,24 @@ internal static unsafe partial class Win32
         s_records.Enqueue(record);
     }
 
+    // --- locks, which SkiaSharp uses on Windows. The first field holds the object to lock.
+
+    [DllImport(Kernel)] static extern int InitializeCriticalSectionEx(nint* section, uint spins, uint flags);
+    [UnmanagedCallersOnly(EntryPoint = nameof(InitializeCriticalSectionEx))]
+    static int InitializeCriticalSectionExImpl(nint* section, uint spins, uint flags) { *section = GCHandle.ToIntPtr(GCHandle.Alloc(new object())); return 1; }
+    [DllImport(Kernel)] static extern void DeleteCriticalSection(nint* section);
+    [UnmanagedCallersOnly(EntryPoint = nameof(DeleteCriticalSection))] static void DeleteCriticalSectionImpl(nint* section) => GCHandle.FromIntPtr(*section).Free();
+    [DllImport(Kernel)] static extern void EnterCriticalSection(nint* section);
+    [UnmanagedCallersOnly(EntryPoint = nameof(EnterCriticalSection))] static void EnterCriticalSectionImpl(nint* section) => Monitor.Enter(GCHandle.FromIntPtr(*section).Target!);
+    [DllImport(Kernel)] static extern void LeaveCriticalSection(nint* section);
+    [UnmanagedCallersOnly(EntryPoint = nameof(LeaveCriticalSection))] static void LeaveCriticalSectionImpl(nint* section) => Monitor.Exit(GCHandle.FromIntPtr(*section).Target!);
+
+    // SkiaSharp looks for its library with these before it takes the one built into the site.
+    [DllImport(Kernel)] static extern nint LoadLibraryW(char* name);
+    [UnmanagedCallersOnly(EntryPoint = nameof(LoadLibraryW))] static nint LoadLibraryWImpl(char* name) => 0;
+    [DllImport(Kernel)] static extern nint GetProcAddress(nint library, byte* name);
+    [UnmanagedCallersOnly(EntryPoint = nameof(GetProcAddress))] static nint GetProcAddressImpl(nint library, byte* name) => 0;
+
     // --- clipboard: this page's own, and copies also go to the browser's
 
     static readonly Lock s_clipboardLock = new();
@@ -281,14 +468,13 @@ internal static unsafe partial class Win32
     [DllImport(User)] static extern int EmptyClipboard();
     [UnmanagedCallersOnly(EntryPoint = nameof(EmptyClipboard))] static int EmptyClipboardImpl() => 1;
     [DllImport(User)] static extern int IsClipboardFormatAvailable(uint format);
-    // Terminal.Gui spells the library both ways, and names are case-sensitive here.
-    [DllImport("User32.dll", EntryPoint = nameof(IsClipboardFormatAvailable))] static extern int IsClipboardFormatAvailable2(uint format);
     [UnmanagedCallersOnly(EntryPoint = nameof(IsClipboardFormatAvailable))] static int IsClipboardFormatAvailableImpl(uint format) => format == 13 ? 1 : 0;
 
     [DllImport(User)] static extern nint SetClipboardData(uint format, nint data);
     [UnmanagedCallersOnly(EntryPoint = nameof(SetClipboardData))]
     static nint SetClipboardDataImpl(uint format, nint data)
     {
+        if (format != 13) return data;
         string text = Marshal.PtrToStringUni(data) ?? "";
         lock (s_clipboardLock) (s_clipboard, s_clipboardSize) = (data, (text.Length + 1) * 2);
         Write($"\e]52;c;{Convert.ToBase64String(Encoding.UTF8.GetBytes(text))}\a");
@@ -296,7 +482,13 @@ internal static unsafe partial class Win32
     }
 
     [DllImport(User)] static extern nint GetClipboardData(uint format);
-    [UnmanagedCallersOnly(EntryPoint = nameof(GetClipboardData))] static nint GetClipboardDataImpl(uint format) => s_clipboard;
+    [UnmanagedCallersOnly(EntryPoint = nameof(GetClipboardData))] static nint GetClipboardDataImpl(uint format) => format == 13 ? s_clipboard : 0;
+    [DllImport(User)] static extern uint RegisterClipboardFormatW(char* name);
+    [UnmanagedCallersOnly(EntryPoint = nameof(RegisterClipboardFormatW))] static uint RegisterClipboardFormatWImpl(char* name) => 0xC001;
+    [DllImport(Kernel)] static extern nint GlobalAlloc(uint flags, nuint size);
+    [UnmanagedCallersOnly(EntryPoint = nameof(GlobalAlloc))] static nint GlobalAllocImpl(uint flags, nuint size) => (nint)NativeMemory.AllocZeroed(size);
+    [DllImport(Kernel)] static extern nint GlobalFree(nint handle);
+    [UnmanagedCallersOnly(EntryPoint = nameof(GlobalFree))] static nint GlobalFreeImpl(nint handle) { NativeMemory.Free((void*)handle); return 0; }
     [DllImport(Kernel)] static extern int GlobalSize(nint handle);
     [UnmanagedCallersOnly(EntryPoint = nameof(GlobalSize))] static int GlobalSizeImpl(nint handle) => handle == s_clipboard ? s_clipboardSize : 0;
     [DllImport(Kernel)] static extern nint GlobalLock(nint handle);
