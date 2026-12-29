@@ -259,6 +259,18 @@ each runtime update; the tests for Consolonia and `notepad.tui` fail if it break
 Consolonia now uses its Windows driver here. `?os=browser` in the address leaves .NET's own answers, and the tests
 for Consolonia's `AnsiConsole` and its fallback use that.
 
+### Apps that locked up while starting
+
+A local app was fetched with all its DLLs at once. The gallery then stopped during startup in 4 of 8 loads: before its first
+output, or after clearing the screen. With 40 threads created in advance instead of 20 it was 0 of 8, and with one download at a
+time and 20 threads 0 of 20. So the downloads probably used up the threads that the app then waited for. Packages from
+nuget.org are one download, and the published gallery never stopped (0 of 8). An app that needs more than the remaining
+threads would still stop, without an error.
+
+### Mouse pointer shapes
+
+xterm.js has no support for OSC 22, so `main.js` handles it: it sets the CSS cursor, and answers which shapes exist.
+
 ### Images and display scaling
 
 With display scaling a cell could be 8.67 pixels wide. Apps are told whole pixels, so their images came out too narrow and left

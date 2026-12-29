@@ -159,6 +159,10 @@ public class BrowserTests
             await t.ClickCell(4, 4); await t.Until("() => !state.output.endsWith('x') && [...Array(term.rows).keys()].every(y => !term.buffer.active.getLine(term.buffer.active.viewportY + y).translateToString().includes('Default Button'))", null, "the click opens another page");
             await Task.Delay(1500);
             t.Check(await t.Result() is null, "still runs");
+            // Mouse pointer shapes, OSC 22: Consolonia asks which there are, then sets the arrow itself.
+            await t.Until("() => term.element.style.cursor === 'default'", null, "Consolonia sets the pointer");
+            await t.Page.EvaluateAsync("() => term.write('\\x1b]22;pointer\\x1b\\\\')");
+            await t.Until("() => getComputedStyle(term.element).cursor === 'pointer'", null, "shows a hand");
         }),
         // Terminal.Gui 1 drives the Windows console through kernel32.
         ("Tool: notepad.tui", "tools/notepad.tui", async t =>

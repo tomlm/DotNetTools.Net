@@ -38,6 +38,14 @@ term.unicode.activeVersion = '11';
 term.loadAddon(new ClipboardAddon());
 term.loadAddon(new ImageAddon({ sixelSupport: true, iipSupport: false }));
 term.open(box);
+// Kitty's pointer shapes (OSC 22), which xterm.js lacks: "name" shows that CSS cursor, nothing resets it, and "?name,name"
+// asks which ones there are.
+const isShape = name => /^[a-z-]+$/.test(name) && CSS.supports('cursor', name);
+term.parser.registerOscHandler(22, data => {
+  if (data.startsWith('?')) term.input(`\x1b]22;${data.slice(1).split(',').map(name => isShape(name) ? 1 : 0)}\x1b\\`, false);
+  else if (!data || isShape(data)) term.element.style.cursor = data;
+  return true;
+});
 // Ask browser and extension writing helpers to leave xterm's hidden text box alone; they draw over the app's cursor.
 for (const [name, value] of Object.entries({
   writingsuggestions: 'false', autocomplete: 'off', spellcheck: 'false',

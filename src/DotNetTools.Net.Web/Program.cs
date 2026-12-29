@@ -91,9 +91,10 @@ static partial class Runner
     {
         var deps = JsonNode.Parse(http.GetStringAsync(Path.ChangeExtension(path, ".deps.json")).GetAwaiter().GetResult())!;
         string folder = path[..(path.LastIndexOf('/') + 1)];
-        var downloads = ToolPackage.RuntimeAssemblies(deps).Where(a => a.Key != Path.GetFileName(path))
-            .Select(async a => (Name: Path.GetFileNameWithoutExtension(a.Key), Image: await http.GetByteArrayAsync(folder + a.Value)));
-        var assemblies = Task.WhenAll(downloads).GetAwaiter().GetResult().ToDictionary(a => a.Name, a => a.Image);
+        // One at a time: each download under way can hold a thread, and the page has few (see pthreadPoolInitialSize in main.js).
+        var assemblies = new Dictionary<string, byte[]>();
+        foreach (var (name, file) in ToolPackage.RuntimeAssemblies(deps))
+            if (name != Path.GetFileName(path)) assemblies[Path.GetFileNameWithoutExtension(name)] = http.GetByteArrayAsync(folder + file).GetAwaiter().GetResult();
         return new AppImage(http.GetByteArrayAsync(path).GetAwaiter().GetResult(), assemblies, []);
     }
 
