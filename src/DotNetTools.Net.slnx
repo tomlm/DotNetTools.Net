@@ -8,8 +8,10 @@
     <Project Path="TestApps/Keys/Keys.csproj" />
     <Project Path="TestApps/Limits/Limits.csproj" />
     <Project Path="TestApps/Stress/Stress.csproj" />
+    <Project Path="TestApps/Watcher/Watcher.csproj" />
   </Folder>
   <Project Path="DotNetTools.Net.ConsolePal/DotNetTools.Net.ConsolePal.csproj" />
+  <Project Path="DotNetTools.Net.FileSystemWatcher/DotNetTools.Net.FileSystemWatcher.csproj" />
   <Project Path="DotNetTools.Net.LocalWeb/DotNetTools.Net.LocalWeb.csproj" />
   <Project Path="DotNetTools.Net.Tests/DotNetTools.Net.Tests.csproj" />
   <Project Path="DotNetTools.Net.Web/DotNetTools.Net.Web.csproj" />

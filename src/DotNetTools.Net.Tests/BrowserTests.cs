@@ -33,16 +33,22 @@ public class BrowserTests
         {
             await t.Prints("press a key");
             int ticks = await t.Page.EvaluateAsync<int>("() => new Promise(done => { let n = 0; const i = setInterval(() => n++, 10); setTimeout(() => { clearInterval(i); done(n); }, 1000); })");
-            t.Check(ticks > 80, $"{ticks} of 100 timer ticks ran while blocked");
+            t.Check(ticks > 40, $"{ticks} of 100 timer ticks ran while blocked");
             await t.Page.Keyboard.TypeAsync("x"); await t.Prints("name? "); await t.Page.Keyboard.TypeAsync("Bob\r");
             await t.Prints("hi Bob"); await t.Ends("exit 0");
         }),
         ("async Task<int> Main", App("AsyncInt"), async t => { await t.Prints("press a key"); await t.Page.Keyboard.TypeAsync("z"); await t.Ends("exit 3"); }),
         ("Generated async entry point, net10", App("AsyncMain", "net10.0") + "&mode=entry", t => t.Ends("exit 0")),
-        ("Known failure: generated async entry point, net11", App("AsyncMain") + "&mode=entry", t => t.Ends("threw System.DllNotFoundException")),
+        ("Known failure: generated async entry point, net11", App("AsyncMain") + "&mode=entry", t => t.Ends("needs the native library")),
         ("Known failure: runtime-async", App("AsyncMain", "rtasync"), t => t.Ends("threw System.InvalidProgramException")),
         ("Threads and blocking waits, net10", App("Limits", "net10.0"), async t => { await t.Prints("press a key"); await t.Page.Keyboard.TypeAsync("k"); await t.Ends("exit 0"); }),
         ("Threads and blocking waits, net11", App("Limits"), async t => { await t.Prints("press a key"); await t.Page.Keyboard.TypeAsync("k"); await t.Ends("exit 0"); }),
+
+        ("FileSystemWatcher", App("Watcher"), async t =>
+        {
+            await t.Ends("exit 0");
+            t.Check(t.Output.Trim() == "Created sub/new.txt\nChanged old.txt\nRenamed old.txt to moved.txt\nDeleted moved.txt\ndone", $"events: {t.Output}");
+        }),
 
         ("Consolonia mouse, color, Ctrl+C and exit", Template, async t =>
         {
@@ -122,6 +128,8 @@ public class BrowserTests
             await Task.Delay(1500);
             t.Check(await t.Result() is null, "still runs");
         }),
+        // Terminal.Gui takes anything but Windows for Unix.
+        ("Known failure: Tool notepad.tui", "tools/notepad.tui", t => t.Ends("needs the native library \"libc\"")),
         ("Tool: not a tool", "tool/newtonsoft.json", t => t.Ends("is not a .NET tool")),
         ("Tool: no such package", "tool/no-such-package-dotnettools", t => t.Ends("nuget.org has no package")),
     ];

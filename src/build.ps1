@@ -23,7 +23,7 @@ function Get-App($project, $folder, $name, [string[]]$more) {
 }
 
 if (-not $SiteOnly) {
-    $jobs = @(foreach ($app in 'Hello', 'Keys', 'AsyncMain', 'AsyncInt', 'Limits') { foreach ($tfm in 'net10.0', 'net11.0') { Get-App $app $tfm $app '-f', $tfm } })
+    $jobs = @(foreach ($app in 'Hello', 'Keys', 'AsyncMain', 'AsyncInt', 'Limits', 'Watcher') { foreach ($tfm in 'net10.0', 'net11.0') { Get-App $app $tfm $app '-f', $tfm } })
     # The same async app compiled with runtime-async, which Mono may not support.
     $jobs += , (Get-App 'AsyncMain' 'rtasync' 'AsyncMain' '-f', 'net11.0', '-p:Features=runtime-async=on')
     $jobs += , (Get-App 'Stress' 'net11.0' 'Stress' '-f', 'net11.0')

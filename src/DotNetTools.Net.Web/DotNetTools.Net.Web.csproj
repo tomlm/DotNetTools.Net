@@ -22,25 +22,31 @@
     <PackageReference Include="HarfBuzzSharp.NativeAssets.WebAssembly" Version="15.0.0.100" />
   </ItemGroup>
   <ItemGroup>
-    <!-- For restore only: SwapSystemConsole builds it, earlier than references are normally built. -->
-    <ProjectReference Include="../DotNetTools.Net.ConsolePal/DotNetTools.Net.ConsolePal.csproj" ReferenceOutputAssembly="false" BuildReference="false" />
+    <OurLibrary Include="../DotNetTools.Net.ConsolePal/DotNetTools.Net.ConsolePal.csproj" />
+    <OurLibrary Include="../DotNetTools.Net.FileSystemWatcher/DotNetTools.Net.FileSystemWatcher.csproj" />
+    <!-- For restore only: SwapRuntimeLibraries builds them, earlier than references are normally built. -->
+    <ProjectReference Include="@(OurLibrary)" ReferenceOutputAssembly="false" BuildReference="false" />
   </ItemGroup>
-  <!-- Ships our System.Console.dll in place of the runtime's. ResolveRuntimePackAssets has already copied its items
+  <!-- Ships our libraries in place of the runtime's. ResolveRuntimePackAssets has already copied its items
        to ReferenceCopyLocalPaths, so swap both. -->
-  <Target Name="SwapSystemConsole" AfterTargets="ResolveRuntimePackAssets"
+  <Target Name="SwapRuntimeLibraries" AfterTargets="ResolveRuntimePackAssets"
           Condition="'@(RuntimePackAsset)' != ''">
-    <MSBuild Projects="../DotNetTools.Net.ConsolePal/DotNetTools.Net.ConsolePal.csproj">
-      <Output TaskParameter="TargetOutputs" PropertyName="_OurSystemConsole" />
+    <MSBuild Projects="@(OurLibrary)">
+      <Output TaskParameter="TargetOutputs" ItemName="_OurDll" />
     </MSBuild>
+    <PropertyGroup>
+      <_OurFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'ours'))</_OurFolder>
+      <_OurNames>;@(_OurDll->'%(Filename)%(Extension)');</_OurNames>
+    </PropertyGroup>
+    <Copy SourceFiles="@(_OurDll)" DestinationFolder="$(_OurFolder)" />
     <ItemGroup>
-      <_RealAsset Include="@(RuntimePackAsset)" Condition="'%(Filename)%(Extension)' == 'System.Console.dll'" />
-      <_RealCopy Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'System.Console.dll'" />
+      <_RealAsset Include="@(RuntimePackAsset)" Condition="$(_OurNames.Contains(';%(Filename)%(Extension);'))" />
+      <_RealCopy Include="@(ReferenceCopyLocalPaths)" Condition="$(_OurNames.Contains(';%(Filename)%(Extension);'))" />
       <RuntimePackAsset Remove="@(_RealAsset)" />
-      <RuntimePackAsset Include="@(_RealAsset->'$(_OurSystemConsole)')" />
+      <RuntimePackAsset Include="@(_RealAsset->'$(_OurFolder)%(Filename)%(Extension)')" />
       <ReferenceCopyLocalPaths Remove="@(_RealCopy)" />
-      <ReferenceCopyLocalPaths Include="@(_RealCopy->'$(_OurSystemConsole)')" />
+      <ReferenceCopyLocalPaths Include="@(_RealCopy->'$(_OurFolder)%(Filename)%(Extension)')" />
     </ItemGroup>
-    <Error Condition="!Exists('$(_OurSystemConsole)')" Text="Our System.Console.dll was not built: '$(_OurSystemConsole)'" />
-    <Error Condition="'@(_RealCopy->Count())' != '1'" Text="expected one System.Console.dll, found: @(_RealCopy)" />
+    <Error Condition="'@(_RealCopy->Count())' != '@(OurLibrary->Count())'" Text="expected to replace one library for each of @(OurLibrary), but replaced: @(_RealCopy)" />
   </Target>
 </Project>

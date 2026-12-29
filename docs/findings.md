@@ -233,6 +233,28 @@ any origin, so no server of ours is involved. The loader is `Host/ToolPackage.cs
 | `csharprepl`, interactively | Starts, but needs the .NET SDK on disk to compile |
 | `consolonia.gallery` 12.1.4.22 | Works, with 16 colors and no mouse until a release has `AnsiConsole` |
 
+### Terminal.Gui
+
+Terminal.Gui 1 (`notepad.tui`, for example) fails here. We decided not to change loaded code, so
+the page only says which native library is missing. Three things stand in the way:
+
+- It takes any system but Windows for Unix, and its Unix driver needs `libc` and ncurses. Apps
+  can choose its driver on `System.Console` with `Application.UseSystemConsole = true`.
+- That driver starts `bash` to detect WSL, and `Process` throws `PlatformNotSupportedException`.
+- In 1.17 to 1.19, `NetMainLoop.NetInputHandler` calls `Peek` on a queue the main thread may just
+  have emptied. That ends its input task, and here all input stopped within about 20 keys.
+
+With all three patched in memory as an experiment it worked, at 50 to 100 ms per key.
+Terminal.Gui 2 has not been tried.
+
+### Replacing more of .NET
+
+`src/RuntimeLibrary.targets` builds a replacement for one of .NET's own libraries from pinned
+sources plus our platform layer. `System.Console` was the first. `FileSystemWatcher`, which
+throws in the browser, is the second: ours compares snapshots of the folder every half second.
+With it `lazydotide` 0.1.5 gets past its `FileWatcher` and then needs `libc` for raw mode
+(`SharpConsoleUI.Drivers.Input.TerminalRawMode`). `Process` still throws.
+
 ### Skia
 
 The host links SkiaSharp 4.159 and HarfBuzzSharp 15 into the multithreaded runtime.
@@ -249,6 +271,10 @@ the other the app started to load and then died with `FileNotFoundException: Cou
 file or assembly 'System.Net.Http, Version=11.0.0.0'`, although the site ships it. That makes a
 loading race in the experimental threaded runtime likely, but it is not proven. Neither came
 back in 81 starts by `TestCategory=starts` or in several more full test runs.
+
+A later hang of the gallery stopped right after Consolonia's queries for pointer shapes, terminal
+version and device attributes, so it may have been waiting for the terminal's answer. Tools
+(`dotnet-script`, `csharprepl`, and a package that is not a tool) have hung too, before any output.
 
 Any link can make the page run any package, so the host must be on an origin of its own.
 

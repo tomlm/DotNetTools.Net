@@ -70,11 +70,19 @@ static partial class Runner
         {
             return e.Message;
         }
+        catch (Exception e) when (MissingLibrary(e) is { } missing)
+        {
+            string? caller = missing.StackTrace?.Split('\n')[0].Trim();
+            return $"This app needs the native library \"{missing.Message}\", which can't run in a browser. ({caller})";
+        }
         catch (Exception e)
         {
             return "threw " + e;
         }
     }
+
+    static DllNotFoundException? MissingLibrary(Exception? e) =>
+        e is null ? null : e as DllNotFoundException ?? MissingLibrary(e.InnerException);
 
     static AppImage LoadPublished(HttpClient http, string path)
     {

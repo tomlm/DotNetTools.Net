@@ -1,32 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- System.Console for the browser: pinned dotnet/runtime sources plus our own ConsolePal. -->
+  <!-- System.Console for the browser, on xterm.js. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>System.Console</AssemblyName>
-    <RootNamespace>System</RootNamespace>
-    <AssemblyVersion>11.0.0.0</AssemblyVersion>
-    <Nullable>enable</Nullable>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CA1416;CS0436;CS8981</NoWarn>
-    <!-- Microsoft's public key, so the assembly identity matches the one apps were compiled against. -->
-    <SignAssembly>true</SignAssembly>
-    <PublicSign>true</PublicSign>
-    <AssemblyOriginatorKeyFile>ecma.pub</AssemblyOriginatorKeyFile>
-    <!-- Keep in step with the browser-wasm runtime pack. -->
-    <UpstreamTag>v11.0.1</UpstreamTag>
-    <UpstreamRoot>$(MSBuildThisFileDirectory)../../artifacts/upstream/$(UpstreamTag)/</UpstreamRoot>
   </PropertyGroup>
-  <Target Name="DropRealConsoleReference" AfterTargets="ResolveTargetingPackAssets">
-    <ItemGroup>
-      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'System.Console'" />
-    </ItemGroup>
-  </Target>
-  <Target Name="AddUpstream" BeforeTargets="CoreCompile">
-    <ReadLinesFromFile File="sources.txt"><Output TaskParameter="Lines" ItemName="_Upstream" /></ReadLinesFromFile>
-    <ItemGroup><_Missing Include="@(_Upstream)" Condition="!Exists('$(UpstreamRoot)%(Identity)')" /></ItemGroup>
-    <DownloadFile Condition="'@(_Missing)' != ''" Retries="3"
-                  SourceUrl="https://raw.githubusercontent.com/dotnet/runtime/$(UpstreamTag)/src/libraries/%(_Missing.Identity)"
-                  DestinationFolder="$(UpstreamRoot)%(_Missing.RelativeDir)" />
-    <ItemGroup><Compile Include="@(_Upstream->'$(UpstreamRoot)%(Identity)')" /></ItemGroup>
-  </Target>
+  <Import Project="../RuntimeLibrary.targets" />
 </Project>
