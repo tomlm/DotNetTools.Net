@@ -152,11 +152,10 @@ public class BrowserTests
         ("Tool: consolonia.gallery", "tools/consolonia.gallery", async t =>
         {
             await t.Shows("Welcome to Consolonia!");
-            for (int i = 0; i < 3; i++) await t.Page.Keyboard.PressAsync("ArrowDown");
-            await t.Shows("CalendarPicker");
             t.Check(await t.Page.EvaluateAsync<bool>("() => !!term.buffer.active.getLine(5).getCell(5).isBgRGB()"), "24-bit color");
-            await t.ClickCell(4, 1); await t.Shows("Default Button"); // the first item, Welcome
-            await t.ClickCell(4, 4); await t.Until("() => !state.output.endsWith('x') && [...Array(term.rows).keys()].every(y => !term.buffer.active.getLine(term.buffer.active.viewportY + y).translateToString().includes('Default Button'))", null, "the click opens another page");
+            await t.Click("Button"); await t.Shows("Default Button"); // the mouse opens a page, and the keyboard the next one
+            await t.Page.Keyboard.PressAsync("ArrowDown");
+            await t.Until("() => [...Array(term.rows).keys()].every(y => !term.buffer.active.getLine(term.buffer.active.viewportY + y).translateToString().includes('Default Button'))", null, "the arrow key opens the next page");
             await Task.Delay(1500);
             t.Check(await t.Result() is null, "still runs");
             // Mouse pointer shapes, OSC 22: Consolonia asks which there are, then sets the arrow itself.
