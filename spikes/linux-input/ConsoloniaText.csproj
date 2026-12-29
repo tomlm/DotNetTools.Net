@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <ApplicationIcon>Icon.ico</ApplicationIcon>
+        <!-- The gallery is a program too. -->
+        <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../../Consolonia/src/Consolonia/Consolonia.csproj" />
+        <ProjectReference Include="../../../Consolonia/src/Consolonia.Gallery/Consolonia.Gallery.csproj" />
+        <ProjectReference Include="../../../Consolonia/src/Consolonia.PlatformSupport/Consolonia.PlatformSupport.csproj" />
+        <PackageReference Include="CommunityToolkit.Mvvm"
+                          Version="8.4.0" />
+    </ItemGroup>
+
+</Project>

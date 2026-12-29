@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- System.Console compiled from pinned dotnet/runtime sources plus our own ConsolePal. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>System.Console</AssemblyName>
+    <RootNamespace>System</RootNamespace>
+    <AssemblyVersion>11.0.0.0</AssemblyVersion>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CA1416;CS0436;CS8981</NoWarn>
+    <DefineConstants Condition="'$(Threads)' == 'true'">$(DefineConstants);THREADS</DefineConstants>
+    <SignAssembly>true</SignAssembly>
+    <PublicSign>true</PublicSign>
+    <AssemblyOriginatorKeyFile>ecma.pub</AssemblyOriginatorKeyFile>
+    <UpstreamRoot>$(MSBuildThisFileDirectory)../out/src/</UpstreamRoot>
+  </PropertyGroup>
+  <Target Name="DropRealConsoleReference" AfterTargets="ResolveTargetingPackAssets">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'System.Console'" />
+    </ItemGroup>
+  </Target>
+  <Target Name="AddUpstream" BeforeTargets="CoreCompile">
+    <ReadLinesFromFile File="sources.txt"><Output TaskParameter="Lines" ItemName="_Upstream" /></ReadLinesFromFile>
+    <ItemGroup><Compile Include="@(_Upstream->'$(UpstreamRoot)%(Identity)')" /></ItemGroup>
+  </Target>
+</Project>

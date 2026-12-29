@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- Loaded apps may need any of the class library. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <!-- Use the runtime as shipped. Setting RunAOTCompilation at all, even to false, forces a relink. -->
+    <WasmBuildNative>false</WasmBuildNative>
+    <!-- Experimental multithreaded runtime: the app gets its own thread. Use index-mt.html. -->
+    <WasmEnableThreads Condition="'$(Threads)' == 'true'">true</WasmEnableThreads>
+    <!-- 'fake' swaps in FakeConsole; 'stock' keeps the shipped System.Console -->
+    <ConsoleKind Condition="'$(ConsoleKind)' == ''">fake</ConsoleKind>
+  </PropertyGroup>
+  <!-- ResolveRuntimePackAssets has already copied its items to ReferenceCopyLocalPaths, so swap both. -->
+  <Target Name="SwapSystemConsole" AfterTargets="ResolveRuntimePackAssets"
+          Condition="'$(ConsoleKind)' == 'fake' and '@(RuntimePackAsset)' != ''">
+    <Error Condition="!Exists('$(FakeConsolePath)')" Text="FakeConsolePath '$(FakeConsolePath)' does not exist" />
+    <ItemGroup>
+      <_RealAsset Include="@(RuntimePackAsset)" Condition="'%(Filename)%(Extension)' == 'System.Console.dll'" />
+      <_RealCopy Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'System.Console.dll'" />
+      <RuntimePackAsset Remove="@(_RealAsset)" />
+      <RuntimePackAsset Include="@(_RealAsset->'$(FakeConsolePath)')" />
+      <ReferenceCopyLocalPaths Remove="@(_RealCopy)" />
+      <ReferenceCopyLocalPaths Include="@(_RealCopy->'$(FakeConsolePath)')" />
+    </ItemGroup>
+    <Error Condition="'@(_RealCopy->Count())' != '1'" Text="expected one System.Console.dll, found: @(_RealCopy)" />
+  </Target>
+</Project>
